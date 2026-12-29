@@ -21,6 +21,14 @@ Item {
         owned: [{account:1, messageId: test.mid, location:"copy-1"}, {account:2, messageId: null, location:"imported"}]
         server: [test.server(5,1,"copy-1",15), test.server(6,1,"other-copy",14), test.server(7,2,"copy-1",10), test.server(8,2,"imported",20)]
     }
+    // Account 2 is not in the unified mailboxes.
+    DraftListModel {
+        id: unified
+        active: true
+        accounts: [{id: 1, tone: 1, unified: true}, {id: 2, tone: 2, unified: false}]
+        local: [{id: "in", account: 1, thread: -1, kind: "new", updated: 2, to: [], subject: "", snippet: ""},
+                {id: "out", account: 2, thread: -1, kind: "new", updated: 1, to: [], subject: "", snippet: ""}]
+    }
     ListPane {
         id: list
         width: 380
@@ -41,6 +49,9 @@ Item {
                         "keep the foreign revision and the matching id from the other account")
                   check(drafts.replyThreads[9] === true && row.status === "draft", "draft status on the list and reply thread")
                   check(drafts.get(1).from === "No recipients" && drafts.get(1).subject === "No subject", "empty fields")
+                  check(unified.count === 1 && unified.get(0).draftId === "in", "Drafts of all accounts leaves account 2 out, as its number does: " + unified.count)
+                  unified.scope = 2
+                  check(unified.count === 1 && unified.get(0).draftId === "out", "its own Drafts has it")
                   check(test.opened.length === 0, "an initial selection did not open a draft")
                   events.mouseClick(row, row.width / 2, row.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
                   list.currentIndex = 1

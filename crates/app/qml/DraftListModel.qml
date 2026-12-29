@@ -121,8 +121,9 @@ KeyedListModel {
         const mirrors = new Set(owned.map(p =>
             mirrorKey(p.account, p.messageId ?? "", p.location)))
         function add(d, isLocal) {
-            if (scope >= 0 && scope !== d.account) return
             const owner = accounts.find(a => a.id === d.account)
+            // All accounts are those in the unified mailboxes, as in the number beside Drafts.
+            if (scope >= 0 ? scope !== d.account : owner?.unified === false) return
             const key = d.account + "/" + d.id
             rows.push({
                 entryKey: (isLocal ? "local/" : "server/") + key,

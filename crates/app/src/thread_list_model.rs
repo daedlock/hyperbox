@@ -332,7 +332,7 @@ use cxx_qt_lib::{
 use hyperbox_core::contract::Error;
 use hyperbox_core::contract::model::{AccountId, FolderId, ThreadId, ThreadRow};
 use hyperbox_core::contract::query::{Query, Term};
-use hyperbox_core::contract::store::{Count, Page, Store};
+use hyperbox_core::contract::store::{Count, DraftHeader, Page, Store};
 use hyperbox_sync::{AccountState, Event};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::task::AbortHandle;
@@ -480,6 +480,25 @@ struct View {
 }
 
 impl View {
+    /// The newest server drafts that Drafts lists, `limit` at most.
+    fn drafts(
+        &self,
+        store: &dyn Store,
+        limit: u32,
+    ) -> hyperbox_core::contract::Result<Vec<DraftHeader>> {
+        if self.scope.is_some() {
+            return store.draft_headers(self.scope, limit);
+        }
+        // An Account at a time: the drafts of one that is out could fill the `limit`.
+        let mut drafts = Vec::new();
+        for account in store.accounts()?.iter().filter(|a| mailbox::in_unified(a)) {
+            drafts.extend(store.draft_headers(Some(account.id), limit)?);
+        }
+        drafts.sort_by_key(|d| std::cmp::Reverse((d.date, d.id)));
+        drafts.truncate(limit as usize);
+        Ok(drafts)
+    }
+
     fn folders(
         &self,
         store: &dyn Store,
@@ -791,7 +810,7 @@ impl qobject::ThreadListModel {
                     let folders = view.folders(store)?;
                     if view.mailbox == Mailbox::Drafts && view.search.is_none() {
                         let mut headers =
-                            store.draft_headers(view.scope, draft_limit.saturating_add(1))?;
+                            view.drafts(store, draft_limit.saturating_add(1))?;
                         let more = headers.len() > draft_limit as usize;
                         headers.truncate(draft_limit as usize);
                         let total = Count {
@@ -1748,6 +1767,49 @@ mod tests {
         assert_eq!(view.folders(&store).unwrap(), [(imap, None)]);
         view.search = Some(Query::default());
         assert!(view.folders(&store).unwrap().is_empty());
+    }
+
+    /// Drafts of all Accounts leaves out the same Accounts as its number in the sidebar.
+    #[test]
+    fn drafts_of_all_accounts_leaves_out_an_account_that_is_out() {
+        use hyperbox_core::contract::model::{Flags, FolderRole};
+        use hyperbox_core::contract::source::RemoteFolder;
+        let mut store = hyperbox_store::SqliteStore::in_memory().unwrap();
+        let folder = RemoteFolder {
+            remote_id: "DRAFTS".into(),
+            name: "The drafts".into(),
+            role: Some(FolderRole::Drafts),
+        };
+        let accounts = [("work", true, 9), ("other", false, 10), ("home", true, 8)];
+        let [shown, out, older] = accounts.map(|(name, on, hour)| {
+            let address = format!("{name}@example.org");
+            let mut account = crate::service::gmail_api_account(&address, name, 1);
+            account.settings = mailbox::with_unified(&account.settings, on);
+            account.id = store.add_account(&account).unwrap();
+            let folders = store.set_folders(account.id, std::slice::from_ref(&folder));
+            let raw = format!(
+                "From: {address}\r\nSubject: Draft\r\nDate: Mon, 09 Nov 2026 {hour:02}:00:00 +0000\r\n\
+                 Message-ID: <{name}@example.com>\r\n\r\nText.\r\n"
+            );
+            let (mut meta, body) =
+                hyperbox_mime::parse(raw.as_bytes(), account.id, name, None).unwrap();
+            meta.folders = vec![folders.unwrap()[0].id];
+            meta.flags = Flags::default();
+            store.upsert_message(&meta, &body).unwrap();
+            account.id
+        });
+        let found = |scope, limit| -> Vec<AccountId> {
+            let view = View {
+                mailbox: Mailbox::Drafts,
+                scope,
+                ..Default::default()
+            };
+            let drafts = view.drafts(&store, limit).unwrap();
+            drafts.iter().map(|d| d.account).collect()
+        };
+        assert_eq!(found(None, 10), [shown, older], "newest first");
+        assert_eq!(found(None, 1), [shown], "a newer draft that is out");
+        assert_eq!(found(Some(out), 10), [out]);
     }
 
     /// The Thread of a send can be far down the mailbox, outside the loaded page: the read finds

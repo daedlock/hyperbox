@@ -493,6 +493,7 @@ impl qobject::ThreadListModel {
         let before = Some((last.thread.date, last.thread.id));
         let view = self.view.clone();
         let generation = self.generation;
+        let wanted = self.wanted();
         self.as_mut().rust_mut().fetching = true;
         self.as_mut().update_list_end();
         let qt = self.qt_thread();
@@ -503,7 +504,9 @@ impl qobject::ThreadListModel {
                 limit: PAGE,
             };
             let read = s
-                .list_read(move |store| store.threads(&view.query(store)?, page))
+                .view_read(wanted, move |store| {
+                    store.threads(&view.query(store)?, page)
+                })
                 .await;
             let page = read.map(|threads| rows(s, threads));
             let _ = qt.queue(move |mut model| {

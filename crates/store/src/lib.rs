@@ -54,6 +54,10 @@ use codec::{Column, Json};
 /// fast with 8 MiB, as the system's file cache holds the pages.
 pub const CACHE_KIB: u32 = 8192;
 
+/// How often [`SqliteStore::read_while`] asks whether the read is still wanted, in steps of SQLite:
+/// well under a millisecond apart, and too few to slow a read.
+const WATCH_STEPS: i32 = 1000;
+
 /// A [`Store`] in one SQLite database.
 pub struct SqliteStore {
     conn: Connection,
@@ -78,6 +82,29 @@ impl SqliteStore {
             .pragma_update(None, "cache_size", -i64::from(kib))
             .db()?;
         Ok(store)
+    }
+
+    /// Runs `f` until `wanted` says no: its query then stops with an error within a moment, and the
+    /// connection is free for the read that somebody waits for.
+    pub fn read_while<R>(
+        &self,
+        wanted: impl Fn() -> bool + Send + 'static,
+        f: impl FnOnce(&Self) -> Result<R>,
+    ) -> Result<R> {
+        // Also after a panic: the next read on this connection has its own reason to stop.
+        struct Watch<'a>(&'a Connection);
+        impl Drop for Watch<'_> {
+            fn drop(&mut self) {
+                let _ = self.0.progress_handler(0, None::<fn() -> bool>);
+            }
+        }
+        if !wanted() {
+            return Err(Error::Storage("nobody waits for this read".into()));
+        }
+        let stop = move || !wanted();
+        self.conn.progress_handler(WATCH_STEPS, Some(stop)).db()?;
+        let _watch = Watch(&self.conn);
+        f(self)
     }
 
     /// The most this connection's page cache holds, in KiB.

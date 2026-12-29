@@ -99,7 +99,7 @@ impl ThreadListModelRust {
             return false;
         }
         // Replies from the old generation can no longer finish its page fetch.
-        self.generation += 1;
+        self.next_generation();
         self.fetching = false;
         self.more = false;
         self.fill_to = 0;

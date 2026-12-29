@@ -944,6 +944,22 @@ impl Service {
         }
     }
 
+    /// [`Self::list_read`] for a view of the list. It stops when `wanted` says no: the person went
+    /// on to another view, and the read of that one waits for this connection.
+    pub async fn view_read<R: Send + 'static>(
+        &self,
+        wanted: impl Fn() -> bool + Send + 'static,
+        f: impl FnOnce(&dyn Store) -> Result<R> + Send + 'static,
+    ) -> Result<R> {
+        match &self.reads {
+            Some(reads) => {
+                let read = move |store: &mut SqliteStore| store.read_while(wanted, |s| f(s));
+                Arc::clone(reads).list(read).await
+            }
+            None => self.engine.read(f).await,
+        }
+    }
+
     /// An app query that is not in the `Store` contract, on the read pool. `None` in the demo:
     /// its store is in memory, inside the engine.
     pub(crate) async fn store_read<R: Send + 'static>(
@@ -1606,6 +1622,17 @@ pub(crate) mod tests {
 
     /// The worst stop while adding: the Account is saved but its password never reached the
     /// keyring. Recovery removes only that row, even when another Account has the same address.
+    #[test]
+    fn the_read_of_a_view_that_the_person_left_does_not_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = real_service(dir.path(), Arc::new(MemorySecrets::new()));
+        let read = |wanted: bool| service.view_read(move || wanted, |store| store.accounts());
+        let (left, shown) =
+            (service.runtime).block_on(async { (read(false).await, read(true).await) });
+        assert!(left.is_err(), "nobody waits for it");
+        assert!(shown.unwrap().is_empty());
+    }
+
     #[test]
     fn a_stop_between_saving_and_the_keyring_is_undone_at_the_next_start() {
         let dir = std::env::temp_dir().join(format!("hyperbox-stop-test-{}", std::process::id()));

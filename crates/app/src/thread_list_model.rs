@@ -323,6 +323,8 @@ pub mod qobject {
 
 use std::collections::{HashMap, HashSet};
 use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use cxx_qt::{CxxQtType, Threading};
@@ -370,6 +372,8 @@ pub struct ThreadListModelRust {
     view: View,
     /// Bumped on every query change, so a late answer for an old query is dropped.
     generation: u64,
+    /// The same number, for the reads on other threads (`wanted`).
+    on_show: Arc<AtomicU64>,
     searching: bool,
     query_error: QString,
     mailbox_return_limit: u32,
@@ -443,6 +447,20 @@ struct Loaded {
     folders: Vec<(AccountId, Option<String>)>,
     drafts: Option<(String, bool)>,
     sending: HashMap<ThreadId, SendingThread>,
+}
+
+impl ThreadListModelRust {
+    /// The answers of all reads until now are for another list.
+    fn next_generation(&mut self) {
+        self.generation += 1;
+        self.on_show.store(self.generation, Ordering::Relaxed);
+    }
+
+    /// Says to a read on another thread whether the list still shows what it reads.
+    fn wanted(&self) -> impl Fn() -> bool + Send + 'static {
+        let (on_show, generation) = (Arc::clone(&self.on_show), self.generation);
+        move || on_show.load(Ordering::Relaxed) == generation
+    }
 }
 
 impl Drop for ThreadListModelRust {
@@ -775,6 +793,7 @@ impl qobject::ThreadListModel {
                 Vec::new()
             };
         let sending = self.sending_ids();
+        let wanted = self.wanted();
         let number = self.started + 1;
         self.as_mut().rust_mut().started = number;
         let qt = self.qt_thread();
@@ -787,7 +806,7 @@ impl qobject::ThreadListModel {
             let pinned = pinned(s, &view).await;
             let pinned_ids: HashSet<ThreadId> = pinned.keys().copied().collect();
             let read = s
-                .list_read(move |store| {
+                .view_read(wanted, move |store| {
                     let folders = view.folders(store)?;
                     if view.mailbox == Mailbox::Drafts && view.search.is_none() {
                         let mut headers =
@@ -1292,7 +1311,7 @@ impl qobject::ThreadListModel {
         // The same mailbox: its server folders stay open; kept rows leave with the old query.
         let mut rust = self.as_mut().rust_mut();
         rust.view.only = only;
-        rust.generation += 1;
+        rust.next_generation();
         rust.more = false;
         rust.kept.clear();
         self.as_mut().clear_checked();
@@ -1564,14 +1583,14 @@ impl qobject::ThreadListModel {
         if changed || error_changed {
             self.as_mut().clear_server_search();
             if !changed {
-                self.as_mut().rust_mut().generation += 1;
+                self.as_mut().rust_mut().next_generation();
             }
         }
         let search_toggled = searching != self.searching;
         if search_toggled {
             if !changed {
                 self.as_mut().close_folders();
-                self.as_mut().rust_mut().generation += 1;
+                self.as_mut().rust_mut().next_generation();
             }
             self.as_mut().rust_mut().searching = searching;
             self.as_mut().searching_changed();
@@ -1646,7 +1665,7 @@ impl qobject::ThreadListModel {
         self.as_mut().clear_server_search();
         if !self.as_mut().show(view) {
             self.as_mut().close_folders();
-            self.as_mut().rust_mut().generation += 1;
+            self.as_mut().rust_mut().next_generation();
         }
         self.reload();
     }
@@ -1660,7 +1679,7 @@ impl qobject::ThreadListModel {
         self.as_mut().close_folders();
         let mut rust = self.as_mut().rust_mut();
         rust.view = view;
-        rust.generation += 1;
+        rust.next_generation();
         rust.more = false;
         rust.kept.clear();
         // What the sends' Threads look like depends on the view.
@@ -1727,6 +1746,16 @@ impl qobject::ThreadListModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_read_of_the_view_before_is_not_wanted_any_more() {
+        let mut model = ThreadListModelRust::default();
+        let first = model.wanted();
+        assert!(first());
+        model.next_generation();
+        assert!(!first(), "the person is in another folder");
+        assert!(model.wanted()());
+    }
 
     #[test]
     fn mixed_starred_view_uses_remote_and_local_sources_in_the_chosen_scope() {

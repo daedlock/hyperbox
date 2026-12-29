@@ -1,12 +1,15 @@
 //! Every `Store` method.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use hyperbox_core::contract::Error;
 use hyperbox_core::contract::model::{Flags, FolderRole, MessageBody};
 use hyperbox_core::contract::query::{self, Query};
 use hyperbox_core::contract::source::SyncCursor;
 
 use super::*;
-use crate::{messages, schema};
+use crate::{Db, messages, schema};
 
 fn not_found<T: std::fmt::Debug>(r: hyperbox_core::contract::Result<T>) -> bool {
     matches!(r, Err(Error::NotFound(_)))
@@ -975,4 +978,31 @@ fn draft_headers_page_each_message_within_its_account() {
     let counts = db.draft_counts(&[proof, imported]).unwrap();
     assert_eq!(counts, [(expected[0].0, 1), (expected[2].0, 1)]);
     assert_eq!(scoped[0].to, vec![person("Me", "me1@example.com")]);
+}
+
+/// The list has one connection: the next folder waited until the count of the one before was done.
+#[test]
+fn a_read_that_nobody_waits_for_stops_and_the_next_one_runs() {
+    let store = SqliteStore::in_memory().unwrap();
+    // It never ends by itself.
+    let endless =
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n";
+    let asked = Arc::new(AtomicU64::new(0));
+    let times = Arc::clone(&asked);
+    let left = store.read_while(
+        move || times.fetch_add(1, Ordering::Relaxed) < 20,
+        |s| s.conn.query_row(endless, [], |r| r.get::<_, i64>(0)).db(),
+    );
+    assert!(left.is_err(), "the person left the folder");
+    assert_eq!(
+        asked.load(Ordering::Relaxed),
+        21,
+        "it stops at the first no"
+    );
+
+    // The connection does not remember it.
+    let many = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n LIMIT 100000) SELECT count(*) FROM n";
+    let count = |s: &SqliteStore| s.conn.query_row(many, [], |r| r.get::<_, i64>(0)).db();
+    assert_eq!(count(&store).unwrap(), 100_000);
+    assert_eq!(store.read_while(|| true, count).unwrap(), 100_000);
 }

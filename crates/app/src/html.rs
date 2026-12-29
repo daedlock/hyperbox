@@ -224,6 +224,8 @@ pub fn message_document(body: &MessageBody, images: bool, look: &str, themed: bo
 /// whole page (Thunderbird). Quotes have one bar per level; a long quote folds behind the kit's
 /// "… Show quoted text" pill (`.hb-quoted`); once open it stays open (with JavaScript off, a page
 /// that shrinks cannot tell the reader).
+/// In a table, a link's breaks must count toward the cell's minimum width. Otherwise a URL
+/// can widen the table and the reader scales down the entire message to fit it.
 const PAGE: &str = "html{font:var(--hb-size)/var(--hb-line) var(--hb-font)}\
     pre,code,kbd,samp,tt{font-family:\"Geist Mono\",ui-monospace,monospace}\
     html{width:100%!important;height:max-content!important;\
@@ -231,6 +233,7 @@ const PAGE: &str = "html{font:var(--hb-size)/var(--hb-line) var(--hb-font)}\
     body{margin:0;border:0;padding:0;overflow-wrap:break-word!important;height:auto!important}\
     html:root:root:root{height:max-content!important;min-height:0!important}\
     html:root:root:root>body{height:auto!important;min-height:0!important}\
+    table a[href]{overflow-wrap:anywhere}\
     table{font-size:inherit}pre{white-space:pre-wrap}img{max-width:100%;height:auto}\
     blockquote{margin:0.3em 0;border:0;border-left:2px solid var(--hb-quote);padding:0 0 0 12px}\
     details{display:block}details.hb-quote>summary{cursor:pointer;display:inline-block;\
@@ -832,6 +835,7 @@ mod tests {
         // Geary's rules: tables keep the text size, preformatted text wraps; a wide image
         // scales down on its own (Thunderbird).
         for rule in [
+            "table a[href]{overflow-wrap:anywhere}",
             "table{font-size:inherit}",
             "pre{white-space:pre-wrap}",
             "img{max-width:100%;height:auto}",

@@ -32,14 +32,19 @@ RowLayout {
         return 1 + Math.floor((Date.UTC(thursday.getFullYear(), thursday.getMonth(), thursday.getDate()) - Date.UTC(thursday.getFullYear(), 0, 1)) / (7 * 86400000))
     }
 
+    // A docked sidebar and caption buttons can leave much less room than pageWidth.
+    readonly property real available: parent ? parent.width - Layout.rightMargin : pageWidth
+    readonly property bool tight: available < 600
+    readonly property real room: available - Layout.leftMargin
+
     Layout.fillWidth: true
     Layout.fillHeight: false
     Layout.preferredHeight: 56
-    Layout.leftMargin: compact ? Theme.space2 : gutter
+    Layout.leftMargin: compact || tight ? Theme.space2 : gutter
     // The toolbar runs to the window's top-right corner: the app's window buttons sit there, and
     // the last control keeps 8 px from them, as in the reader.
     Layout.rightMargin: WindowFrame.buttonsRoom > 0 ? WindowFrame.buttonsRoom + 8 : compact ? Theme.space2 : Theme.space4
-    spacing: compact ? Theme.space1 : Theme.space2
+    spacing: tight ? Theme.space1 / 2 : compact ? Theme.space1 : Theme.space2
 
     IconButton {
         id: back
@@ -55,16 +60,17 @@ RowLayout {
         IconButton { text: qsTr("Next") + " " + bar.viewMode; kbd: Keymap.hint("workspace.next"); size: "sm"; icon.name: "chevron-right"; onClicked: bar.stepRequested(1) }
     }
     CrossFadeLabel {
-        // Let the title and account elide before pushing search into the window buttons.
-        Layout.minimumWidth: search.visible ? Math.min(implicitWidth, Theme.controlSm + Theme.space4) : 0
+        // Match CrossFadeLabel's rounded preferred width. A fractional pixel lost
+        // to the maximum width is enough for Qt to elide the last letters.
+        Layout.minimumWidth: Math.min(Math.ceil(implicitWidth), Theme.controlSm + Theme.space4)
         Layout.fillWidth: true
-        Layout.maximumWidth: implicitWidth
+        Layout.maximumWidth: Math.ceil(implicitWidth)
         text: Format.locale.toString(bar.title, bar.titleMode === "day" ? "MMM d" : "MMMM")
         style: Theme.text.title
         elide: Text.ElideRight
     }
     CrossFadeLabel {
-        visible: bar.pageWidth > 550
+        visible: bar.pageWidth > 550 && bar.room >= (search.visible ? 740 : 610)
         text: bar.title.getFullYear()
         style: Theme.text.title
         fontWeight: Font.Normal
@@ -72,7 +78,7 @@ RowLayout {
     }
     CrossFadeLabel {
         // The dock and window buttons can leave a wide page with a narrow toolbar.
-        visible: bar.pageWidth > 1120 && bar.width >= 850
+        visible: bar.pageWidth > 1120 && bar.room >= 850
         text: bar.titleMode === "week" ? qsTr("Week %1").arg(bar.weekNumber(bar.rangeStart)) : ""
         style: Theme.text.caption
         color: Theme.fgSubtle
@@ -80,9 +86,12 @@ RowLayout {
     // M6: the scope chip fades in and out; it keeps its name while it fades out.
     Button {
         id: chip
+        // Give the title its natural width before spending spare room on a long address.
+        Layout.preferredWidth: bar.tight ? Layout.minimumWidth : Math.min(implicitWidth, 160)
         Layout.fillWidth: true
-        Layout.maximumWidth: implicitWidth
-        Layout.minimumWidth: Math.min(implicitWidth, leftPadding + iconSize + spacing + Theme.controlSm + rightPadding)
+        Layout.maximumWidth: Math.ceil(implicitWidth)
+        Layout.minimumWidth: Math.min(implicitWidth, leftPadding + iconSize + rightPadding
+                                      + (bar.tight ? 0 : spacing + Theme.controlSm))
         readonly property bool shown: bar.scopeName !== "" && bar.pageWidth >= 850
         visible: false
         size: "sm"; variant: "ghost"

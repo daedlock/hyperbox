@@ -120,6 +120,11 @@ impl Platform for MacOS {
         dock::register_with_appkit();
     }
 
+    /// The system fonts that draw the scripts Geist does not have (`cpp/bold_scripts.mm`).
+    fn add_bold_scripts(&self) {
+        ffi::hyperbox_app_add_bold_scripts();
+    }
+
     /// macOS clears an app's notifications when it quits: stay long enough to see it.
     fn notification_linger(&self) -> std::time::Duration {
         std::time::Duration::from_secs(4)

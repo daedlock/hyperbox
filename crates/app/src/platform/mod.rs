@@ -266,6 +266,10 @@ pub trait Platform: Sync {
     /// (macOS). Call once, after the QGuiApplication exists.
     fn watch_memory_pressure(&self, _relieve: extern "C" fn()) {}
 
+    /// Gives Qt the bolder cuts of the system fonts that draw the scripts Geist does not have, where
+    /// Qt finds only the regular ones. Call on the GUI thread, after the app's fonts are registered.
+    fn add_bold_scripts(&self) {}
+
     /// Makes the process one the system shows notifications for, in a run that has no Qt
     /// application (`--test-notification`). Call on the main thread.
     fn prepare_process(&self) {}

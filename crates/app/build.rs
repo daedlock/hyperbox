@@ -206,6 +206,7 @@ fn main() {
         let builder = if target_os == "macos" {
             builder
                 .file("src/macos_ffi.rs")
+                .cpp_file("cpp/bold_scripts.mm")
                 .cpp_file("cpp/dock.mm")
                 .cpp_file("cpp/menubar.mm")
                 .cpp_file("cpp/window_chrome_macos.mm")

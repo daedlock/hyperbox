@@ -113,6 +113,7 @@ fn main() {
     hyperbox::diagnostics::watch_hangs();
     hyperbox::memory::start();
     hyperbox_ui::register_fonts();
+    platform.add_bold_scripts();
     hyperbox::install_wheel_debug();
     hyperbox::attachment_files::watch_input();
     if let Some(app) = app.as_mut() {

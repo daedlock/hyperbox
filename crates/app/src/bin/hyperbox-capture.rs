@@ -89,6 +89,7 @@ fn main() {
     hyperbox::init();
     let mut app = QGuiApplication::new();
     hyperbox_ui::register_fonts();
+    hyperbox::platform::current().add_bold_scripts();
     hyperbox::install_wheel_debug();
     if let Some(app) = app.as_mut() {
         hyperbox::set_identity(app);

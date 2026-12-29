@@ -127,13 +127,20 @@ pub(crate) fn span(uid: &str, when: &When, recurrence: &Recurrence) -> When {
             end: OPEN_DATE.into(),
         },
     };
-    let Recurrence::Rule { rrule, .. } = recurrence;
+    let Recurrence::Rule { rrule, rdate, .. } = recurrence;
     let Some(first) = start_ms(when) else {
         return open();
     };
     // Where the last occurrence can start: UNTIL, or COUNT periods with room for BY lists that
-    // skip periods. The walk is checked against COUNT below.
+    // skip periods. The walk is checked against COUNT below. A date of its own (RDATE) can be
+    // after every rule.
     let mut last = first;
+    for date in rdate {
+        let Some(at) = rid_ms(date) else {
+            return open();
+        };
+        last = last.max(at);
+    }
     let mut counted = None;
     for rule in rrule {
         let part = |name: &str| {

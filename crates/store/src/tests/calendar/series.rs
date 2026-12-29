@@ -1246,3 +1246,38 @@ fn a_change_of_one_moved_google_occurrence_is_queued_for_that_occurrence() {
         other => panic!("{other:?}"),
     }
 }
+
+/// Dates of their own (RDATE) count for the span, with and without a rule before them.
+#[test]
+fn a_series_spans_to_its_last_date() {
+    let monday = When::Timed {
+        start: ms("2026-01-05T08:00:00Z"),
+        end: ms("2026-01-05T08:15:00Z"),
+        timezone: "Europe/Berlin".into(),
+    };
+    for (rrule, rdate, end) in [
+        (vec![], vec!["20260601T080000Z"], "2026-06-01T08:15:00Z"),
+        (
+            vec!["FREQ=WEEKLY;UNTIL=20260302T080000Z"],
+            vec!["20260601T080000Z", "20260401T080000Z"],
+            "2026-06-01T08:15:00Z",
+        ),
+        (
+            vec!["FREQ=WEEKLY;COUNT=3"],
+            vec!["20260108T080000Z"],
+            "2026-01-19T08:15:00Z",
+        ),
+        (vec![], vec!["not a date"], "4000-01-01T00:00:00Z"),
+    ] {
+        let recurrence = Recurrence::Rule {
+            rrule: rrule.iter().map(|r| r.to_string()).collect(),
+            rdate: rdate.iter().map(|r| r.to_string()).collect(),
+            exdate: vec![],
+        };
+        let When::Timed { end: last, .. } = crate::calendar_series::span("s", &monday, &recurrence)
+        else {
+            panic!("timed");
+        };
+        assert_eq!(last, ms(end), "{rrule:?} {rdate:?}");
+    }
+}

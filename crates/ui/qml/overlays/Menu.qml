@@ -24,6 +24,9 @@ T.Menu {
 
     // The current item came from the keyboard: it shows the tick. A pointer move clears it.
     property bool keyboardCurrent: false
+    // The Alt key (Option on macOS) is held: an entry with an `alternate` shows and runs that one
+    // instead. It follows the key while the menu is open, and starts as the opener says.
+    property bool altHeld: false
     // The item under the pointer, enabled or not.
     readonly property Item pointerItem: pointer.hovered
         ? list.itemAt(pointer.point.position.x + list.contentX, pointer.point.position.y + list.contentY) : null
@@ -113,6 +116,7 @@ T.Menu {
             case Qt.Key_Up: control.moveCurrent(-1); break
             case Qt.Key_Home: control.makeCurrent(control.navigable()[0]); break
             case Qt.Key_End: control.makeCurrent(control.navigable().slice(-1)[0]); break
+            case Qt.Key_Alt: control.altHeld = true; break
             case Qt.Key_Return:
             case Qt.Key_Enter:
             case Qt.Key_Space:
@@ -130,6 +134,9 @@ T.Menu {
             }
             }
             event.accepted = true
+        }
+        Keys.onReleased: event => {
+            if (event.key === Qt.Key_Alt) control.altHeld = false
         }
     }
 

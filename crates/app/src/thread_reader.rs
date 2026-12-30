@@ -169,6 +169,16 @@ pub mod qobject {
         #[cxx_name = "pdfSaved"]
         fn pdf_saved(self: Pin<&mut ThreadReader>, ok: bool, detail: QString);
 
+        /// Copies a thread to the clipboard as text: the plain text, or the Markdown when `markdown`. The
+        /// text is read off the GUI thread; then `threadTextCopied` says whether it went on the clipboard.
+        #[qinvokable]
+        #[cxx_name = "copyThreadText"]
+        fn copy_thread_text(self: &ThreadReader, thread: f64, markdown: bool);
+
+        #[qsignal]
+        #[cxx_name = "threadTextCopied"]
+        fn thread_text_copied(self: Pin<&mut ThreadReader>, ok: bool, markdown: bool);
+
         /// A cold page returns through this signal. A cache hit returns directly from html().
         #[qsignal]
         #[cxx_name = "htmlReady"]
@@ -200,6 +210,7 @@ use cxx_qt_lib::{QByteArray, QString, QUrl};
 use hyperbox_core::contract::Error;
 use hyperbox_core::contract::model::{AccountId, MessageBody, MessageId, ThreadId};
 use hyperbox_core::debug_fetch;
+use hyperbox_mcp::host::Host;
 use hyperbox_sync::Event;
 use serde_json::json;
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
@@ -262,6 +273,7 @@ pub(crate) async fn remote_image(url: &str) -> Option<Vec<u8>> {
     (bytes.len() as u64 <= MOST).then(|| bytes.to_vec())
 }
 
+use crate::agents::AppHost;
 use crate::mail_service::account_state::body_failure;
 use crate::mail_service::now_ms;
 use crate::service::{Service, service};
@@ -519,6 +531,31 @@ impl qobject::ThreadReader {
                 Err(failure) => (false, failure.kind().to_owned()),
             };
             let _ = qt.queue(move |reader| reader.pdf_saved(ok, QString::from(detail.as_str())));
+        });
+    }
+
+    fn copy_thread_text(&self, thread: f64, markdown: bool) {
+        let qt = self.qt_thread();
+        let thread = thread as i64;
+        service().spawn(async move {
+            let text = match AppHost::default().read_thread(thread, true).await {
+                Ok(value) if markdown => crate::mail_text::markdown(&value),
+                Ok(value) => crate::mail_text::plain(&value),
+                Err(error) => {
+                    log::warn!("copy: the thread could not be read: {error}");
+                    String::new()
+                }
+            };
+            // The clipboard is written on the GUI thread.
+            let _ = qt.queue(move |reader| {
+                let ok = !text.is_empty();
+                if ok {
+                    crate::original_message::qobject::hyperbox_app_copy_text(&QString::from(
+                        text.as_str(),
+                    ));
+                }
+                reader.thread_text_copied(ok, markdown);
+            });
         });
     }
 

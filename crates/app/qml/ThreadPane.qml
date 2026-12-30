@@ -60,7 +60,7 @@ ReaderPane {
         target: root.toolbar
         function onArchiveClicked() { root.actions.runOpen(root.threadId, "archiveKey") }
         function onDeleteClicked() { root.actions.runOpen(root.threadId, "delete") }
-        function onMoreClicked() { root.actions.showOpen(root.threadId, root.toolbar.moreButton) }
+        function onMoreClicked(alt) { root.actions.showOpen(root.threadId, root.toolbar.moreButton, alt) }
         function onMoveClicked() { root.actions.runOpen(root.threadId, "move") }
         function onStarClicked() { root.actions.runOpen(root.threadId, "starKey") }
     }

@@ -93,6 +93,10 @@ Item {
             if (!windowed) entries.push(openWindow())
             if (first.fromAddress) entries.push(fromSender(first.fromName, first.fromAddress))
             entries.push(action("savePdf", qsTr("Save as PDF"), "download"))
+            // The thread as text on the clipboard; with Alt held, Markdown instead (the menu switches).
+            const copy = action("copyEmail", qsTr("Copy email"), "copy")
+            copy.alternate = action("copyEmailMarkdown", qsTr("Copy as Markdown"), "copy")
+            entries.push(copy)
             if (!windowed) entries.push(action("select", qsTr("Select"), "check-square", Keymap.hint("mail.select")))
         }
         entries.push({separator:true})
@@ -160,7 +164,7 @@ Item {
     // `bulk`: act on the selection whatever `id` is (the bar, its keys, the palette).
     // `alone`: act on `id` only, also while it is checked.
     // `via`: the path the person took, for the usage count ("shortcut", "toolbar", "palette", "row_swipe"…).
-    function request(id, kind, anchor, x, y, keyboard, command, bulk = false, above = false, via = "shortcut", alone = false) {
+    function request(id, kind, anchor, x, y, keyboard, command, bulk = false, above = false, via = "shortcut", alone = false, alt = false) {
         // At once: the answer about the thread could come after another mailbox opened.
         if (command === "delete" && inDrafts) {
             shell.discardDraft(via)
@@ -169,7 +173,7 @@ Item {
         if (id < 0) return
         const ids = !alone && (bulk || selected.includes(id)) ? selected.slice() : [id]
         pending = { id, ids, kind, point: anchor ? anchor.mapToItem(actions, x, y) : Qt.point(0, 0),
-                    keyboard, command, above, via, alone, data: {} }
+                    keyboard, command, above, via, alone, alt, data: {} }
         for (const item of ids) MailService.requestThreadMenu(item)
     }
     function showThread(id, anchor, x, y, keyboard, via = "context_menu") {
@@ -190,7 +194,7 @@ Item {
     }
     // The reader's toolbar: the thread it shows, never the selection.
     function runOpen(thread, id) { request(thread, "action", null, 0, 0, false, id, false, false, "toolbar", true) }
-    function showOpen(thread, button) { request(thread, "menu", button, 0, button.height, false, "", false, false, "toolbar", true) }
+    function showOpen(thread, button, alt = false) { request(thread, "menu", button, 0, button.height, false, "", false, false, "toolbar", true, alt) }
     // The ActionBar's More: the selection menu above the bar, at its right edge.
     function showSelection(bar) {
         request(target, "menu", bar, bar.width, 0, false, "", true, true, "selection_bar")
@@ -220,6 +224,7 @@ Item {
                 actions.menuThread = req.id
                 actions.fromBar = req.above
                 actions.menuVia = req.via
+                actions.menu.altHeld = req.alt
                 actions.show(items, req.point, req.keyboard, req.above)
             } else {
                 const match = items.find(a => a.id === req.command || (actions.eitherOf[req.command] ?? []).includes(a.id))
@@ -282,6 +287,8 @@ Item {
         case "mailColors": stack.toggleMailColors(m.id); return
         case "details": stack.toggleDetails(m.id); return
         case "savePdf": savePdf(m ? messageThread : c.id, m ? m.id : -1, m ? shell.thread?.subject ?? "" : c.subject); return
+        case "copyEmail": stack.reader?.copyThreadText(c.id, false); return
+        case "copyEmailMarkdown": stack.reader?.copyThreadText(c.id, true); return
         case "viewOriginal": stack.originalRequested(m.id); return
         case "copyId": stack.copyMessageId(m.id); return
         case "copy": stack.copyText(pageTarget.text); return
@@ -336,6 +343,10 @@ Item {
     }
     Connections {
         target: actions.stack?.reader ?? null
+        function onThreadTextCopied(ok, markdown) {
+            if (!ok) actions.stack.toast({ message: qsTr("Hyperbox could not copy the mail"), tone: "error" }, null)
+            else actions.stack.toast({ message: markdown ? qsTr("Copied as Markdown") : qsTr("Email copied") }, null)
+        }
         function onPdfSaved(ok, detail) {
             if (ok) {
                 actions.stack.toast({ message: qsTr("Saved as PDF"), action: qsTr("Show in folder") },
@@ -353,13 +364,15 @@ Item {
         id: choice
         MenuItem {
             required property var entry
-            text: entry.label
+            // With Alt held, the entry's alternate is shown and runs.
+            readonly property var shown: menu.altHeld && entry.alternate ? entry.alternate : entry
+            text: shown.label
             icon.name: entry.icon
             kbd: entry.kbd
             reason: entry.reason
             enabled: !reason
             danger: entry.danger
-            onTriggered: actions.run(entry.id, actions.menuVia)
+            onTriggered: actions.run(shown.id, actions.menuVia)
         }
     }
     CommandPalette {

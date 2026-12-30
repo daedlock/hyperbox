@@ -32,6 +32,7 @@ pub mod instance;
 mod invitation_card;
 pub mod keyring;
 pub mod mail_service;
+mod mail_text;
 pub mod mail_theme;
 pub mod mailbox;
 pub mod mailboxes;

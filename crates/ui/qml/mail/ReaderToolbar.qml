@@ -88,7 +88,9 @@ T.ToolBar {
     signal moveClicked()
     signal starClicked()
     signal deleteClicked()
-    signal moreClicked()
+    // `alt`: the Alt key (Option on macOS) was held on the press.
+    signal moreClicked(bool alt)
+    property bool moreAlt: false
 
     implicitWidth: Math.round(Math.max(implicitBackgroundWidth + leftInset + rightInset, implicitContentWidth + leftPadding + rightPadding))
     implicitHeight: 48 // .hb-readerbar: height 48px
@@ -243,7 +245,16 @@ T.ToolBar {
                 visible: root.threadActions
                 icon.name: "more"
                 text: qsTr("More actions")
-                onClicked: root.moreClicked()
+                onClicked: root.moreClicked(root.moreAlt)
+                // Records Alt on the press; the press goes on to the button.
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.LeftButton
+                    onPressed: mouse => {
+                        root.moreAlt = (mouse.modifiers & Qt.AltModifier) !== 0
+                        mouse.accepted = false
+                    }
+                }
             }
         }
         IconButton {

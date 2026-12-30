@@ -382,6 +382,34 @@ fn retire_import(db: &Connection, key: &str) -> Result<()> {
     Ok(())
 }
 
+/// The editor `key` now has its own server copy at `location`: the other client's draft the
+/// editor was opened from (an import) is superseded, so it is retired to the Trash like a sent
+/// or discarded one. The import's own location is left alone (a provider that confirmed it),
+/// and a retired import is not retired twice. Returns whether this retired the import.
+pub(crate) fn retire_import_on_mirror(
+    db: &Connection,
+    account: i64,
+    key: &str,
+    location: &str,
+) -> Result<bool> {
+    let retired = db
+        .execute(
+            "INSERT OR IGNORE INTO draft_retirements(account, remote)
+             SELECT account, remote FROM draft_imports
+             WHERE account=? AND key=? AND remote<>?",
+            params![account, key, location],
+        )
+        .db()?;
+    if retired > 0 {
+        db.execute(
+            "DELETE FROM draft_imports WHERE account=? AND key=?",
+            params![account, key],
+        )
+        .db()?;
+    }
+    Ok(retired > 0)
+}
+
 /// Moves each retired server draft to the Trash, as the person's Trash action does: the store
 /// first, then a queued job that the account sends, retries and holds through a move. It is
 /// found by its exact server id; one that is gone, or already in the Trash, gets no job, so a
@@ -1244,6 +1272,34 @@ mod tests {
                 .draft
                 .is_none()
         );
+    }
+
+    #[test]
+    fn confirming_a_copy_of_an_import_retires_the_other_clients_draft_once() {
+        let mut q = Queue::open(Path::new(":memory:")).unwrap();
+        let source = "Drafts/7:51";
+        let tx = q.conn.transaction().unwrap();
+        import(&tx, editor(1, "one"), Draft::default(), source).unwrap();
+        tx.commit().unwrap();
+        // A provider that confirms the import's own location leaves it an import.
+        assert!(!retire_import_on_mirror(&q.conn, 1, "a", source).unwrap());
+        assert_eq!(
+            imported(&q.conn, AccountId(1), source).unwrap().as_deref(),
+            Some("one")
+        );
+        // Our own copy of the edit at a new location retires the import, once.
+        assert!(retire_import_on_mirror(&q.conn, 1, "a", "remote-2").unwrap());
+        assert_eq!(imported(&q.conn, AccountId(1), source).unwrap(), None);
+        assert!(!retire_import_on_mirror(&q.conn, 1, "a", "remote-4").unwrap());
+        let rows: Vec<(i64, String)> = q
+            .conn
+            .prepare("SELECT account, remote FROM draft_retirements")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(rows, [(1, source.to_string())]);
     }
 
     /// The remove dialog says how many drafts go for good: those the server has no copy of.

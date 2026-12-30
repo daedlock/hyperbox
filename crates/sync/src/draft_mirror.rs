@@ -120,7 +120,7 @@ impl Worker {
             };
             match outcome {
                 Ok(location) => {
-                    let changed = self
+                    let (changed, trashed) = self
                         .db
                         .call(move |s| {
                             confirm(s, account, &key, revision, location.as_deref(), uploaded)
@@ -128,6 +128,9 @@ impl Worker {
                         .await?;
                     if changed {
                         self.emit(Event::DraftsChanged { account });
+                    }
+                    for changed in trashed {
+                        self.emit(Event::ThreadsChanged { account: changed });
                     }
                 }
                 Err(error) if matches!(error, Error::Invalid(_) | Error::Rejected(_)) => {
@@ -145,6 +148,10 @@ impl Worker {
     }
 }
 
+/// Records the confirmed server copy of the editor `key` at `location`, clears the pending flag
+/// of `revision`, and, once the copy of an imported draft exists on the server, retires the
+/// other client's draft the editor was opened from. Returns whether the location changed and
+/// the accounts whose mail changed by the retirement.
 fn confirm(
     state: &mut crate::db::State,
     account: AccountId,
@@ -152,7 +159,7 @@ fn confirm(
     revision: i64,
     location: Option<&str>,
     uploaded: Option<(i64, i64)>,
-) -> Result<bool> {
+) -> Result<(bool, Vec<AccountId>)> {
     let tx = state.queue.conn.transaction().db()?;
     if let Some((bytes, at)) = uploaded {
         tx.execute(
@@ -176,6 +183,10 @@ fn confirm(
         params![account.0, key, revision],
     )
     .db()?;
+    let import_retired = match location {
+        Some(location) => crate::drafts::retire_import_on_mirror(&tx, account.0, key, location)?,
+        None => false,
+    };
     let retired=tx.prepare_cached(
         "SELECT location FROM draft_locations WHERE account=?1 AND key=?2 AND location IS NOT ?3"
     ).db()?.query_map(params![account.0,key,location],|r|r.get::<_,String>(0)).db()?
@@ -196,5 +207,15 @@ fn confirm(
         }
     }
     tx.commit().db()?;
-    Ok(changed && location.is_some())
+    // The retired draft is moved to the Trash now, as a discard does: the store first, then the
+    // account's queued job. A failure here leaves the retirement row for the account loop.
+    let trashed = if import_retired {
+        crate::drafts::trash_retired(state).unwrap_or_else(|e| {
+            log::warn!("the edited import's server copy: {e}");
+            Vec::new()
+        })
+    } else {
+        Vec::new()
+    };
+    Ok((changed && location.is_some(), trashed))
 }

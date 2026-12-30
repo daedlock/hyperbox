@@ -1,6 +1,7 @@
 //! A server draft of another client, opened in Hyperbox (an import), goes to the Trash once its
-//! editor is sent or discarded: it must not come back in Drafts. The worst cases: offline, and a
-//! stop between the discard and the Trash job.
+//! editor is edited, sent or discarded: it must not come back in Drafts, and an edit must not
+//! leave two copies (#1037). The worst cases: offline, and a stop between the discard and the
+//! Trash job.
 
 use hyperbox_conformance::engine::*;
 use hyperbox_conformance::mail::*;
@@ -92,7 +93,11 @@ async fn a_discarded_import_trashes_the_other_clients_draft_once() {
         .await
         .unwrap();
     run_for(30).await;
-    assert!(trashes(&fake).is_empty(), "an open draft stays");
+    assert_eq!(
+        trashes(&fake),
+        ["m1"],
+        "the edit's own server copy retires the other client's draft"
+    );
 
     t.engine.discard_editor(KEY.into(), 3).await.unwrap();
     run_for(120).await;
@@ -103,6 +108,56 @@ async fn a_discarded_import_trashes_the_other_clients_draft_once() {
         Some(true)
     );
     assert_eq!(fake.script().applied.len(), 1);
+}
+
+/// Editing a draft made in another app puts Hyperbox's own copy on the server; the other
+/// client's draft must not stay beside it as a second copy (#1037). It goes to the Trash once,
+/// when the edit's own copy is confirmed, and later edits do not retire anything again.
+#[tokio::test(start_paused = true)]
+async fn an_edited_import_trashes_the_other_clients_draft_once_its_copy_is_on_the_server() {
+    let fake = server();
+    let t = setup(imap_account(), fake.clone()).await;
+    t.start();
+    run_for(1).await;
+    import(&t.engine, t.account).await;
+    t.engine
+        .save_editor(editor(t.account, 2), None)
+        .await
+        .unwrap();
+    run_for(30).await;
+    assert_eq!(
+        trashes(&fake),
+        ["m1"],
+        "the edit's own server copy replaces the other client's draft"
+    );
+    assert_eq!(
+        fake.script().applied.len(),
+        1,
+        "only the other client's draft moved"
+    );
+    let listed = || async {
+        let drafts = t.engine.read(|s| s.draft_headers(None, 10)).await.unwrap();
+        drafts.into_iter().map(|d| d.remote_id).collect::<Vec<_>>()
+    };
+    assert!(
+        !listed().await.contains(&"m1".to_string()),
+        "no second copy in Drafts"
+    );
+    assert_eq!(fake.remote("m1").unwrap().folders, ["Trash"]);
+
+    // A later edit updates our own copy only; the retired draft is not trashed again.
+    t.engine
+        .save_editor(editor(t.account, 4), None)
+        .await
+        .unwrap();
+    run_for(120).await;
+    assert_eq!(trashes(&fake), ["m1"]);
+    assert_eq!(fake.script().applied.len(), 1);
+    assert_eq!(
+        fake.script().mirrored.last().map(|m| m.0),
+        Some(4),
+        "the later edit was mirrored"
+    );
 }
 
 /// Undo brings a discarded import back in Hyperbox only: its server draft is on its way to the
@@ -130,10 +185,6 @@ async fn a_sent_import_trashes_the_other_clients_draft_after_the_send() {
     t.start();
     run_for(1).await;
     import(&t.engine, t.account).await;
-    t.engine
-        .save_editor(editor(t.account, 2), None)
-        .await
-        .unwrap();
     let draft = editor(t.account, 2).content;
     t.engine
         .send_editor(

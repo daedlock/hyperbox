@@ -81,9 +81,55 @@ impl Clock {
     }
 }
 
+/// When the loop of an Account tries again after a failure.
+#[derive(Debug, Default)]
+pub struct Tries {
+    backoff: Backoff,
+    due: Option<tokio::time::Instant>,
+}
+
+impl Tries {
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    /// The time of the next try, after one that failed. A try that came before its time (the person
+    /// did something) keeps that time: only a try that was due makes the wait longer. A server that
+    /// asks for a wait gets it.
+    pub fn next(&mut self, retry_after: Option<u64>) -> tokio::time::Instant {
+        let now = tokio::time::Instant::now();
+        let next = match (self.due, retry_after) {
+            (Some(due), None) if now < due => due,
+            // Its own back-off: this try does not count.
+            (Some(due), Some(_)) if now < due => now + Backoff::default().next(retry_after),
+            _ => now + self.backoff.next(retry_after),
+        };
+        self.due = Some(next);
+        next
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A busy server asks for 5 s at each try, and the person does something six times: the next
+    /// failure waits as after one try, not as after seven.
+    #[tokio::test(start_paused = true)]
+    async fn a_try_before_its_time_does_not_count() {
+        let mut tries = Tries::default();
+        let start = tokio::time::Instant::now();
+        let second = Duration::from_secs(1);
+        for n in 0..7 {
+            assert_eq!(tries.next(Some(5)), start + second * (n + 5));
+            tokio::time::advance(second).await;
+        }
+        tokio::time::advance(second * 5).await;
+        let now = tokio::time::Instant::now();
+        let due = tries.next(None);
+        assert!(due - now <= second * 10, "{:?}", due - now);
+        assert_eq!(tries.next(None), due);
+    }
 
     #[tokio::test(start_paused = true)]
     async fn wall_time_moves_with_the_paused_clock() {

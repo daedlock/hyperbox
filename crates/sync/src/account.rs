@@ -21,7 +21,7 @@ use tokio::sync::{Notify, broadcast};
 use tokio::time::Instant;
 
 use crate::bodies::InFlight;
-use crate::clock::{Backoff, Clock};
+use crate::clock::{Clock, Tries};
 use crate::db::{Db, State};
 use crate::edits::{AfterMove, Resolution};
 use crate::jobs::{self, Job, Queued, Taken};
@@ -212,13 +212,15 @@ impl Worker {
     }
 
     pub async fn run(self: Arc<Self>) {
-        let mut backoff = Backoff::default();
+        let mut tries = Tries::default();
+        // The submission is another server: a wait that it asks for is not one for the mail.
+        let mut sends = Tries::default();
         let mut state = None;
         let mut sync_at = Instant::now();
         loop {
             if let Some((reason, help)) = self.blocked_as(Service::Mail) {
                 self.report(&mut state, AccountState::Blocked { reason, help });
-                let deadline = self.send_while_blocked(&mut backoff).await;
+                let deadline = self.send_while_blocked(&mut sends).await;
                 tokio::select! {
                     () = tokio::time::sleep_until(deadline) => {}
                     () = self.signals.wake.notified() => {}
@@ -242,7 +244,8 @@ impl Worker {
             let mut idle = false;
             let deadline = match self.round(sync_due).await {
                 Ok(()) => {
-                    backoff.reset();
+                    tries.reset();
+                    sends.reset();
                     if sync_due {
                         sync_at = Instant::now() + self.poll();
                         self.report(&mut state, AccountState::Idle);
@@ -266,7 +269,7 @@ impl Worker {
                         Error::Server { retry_after, .. } => retry_after,
                         _ => None,
                     };
-                    sync_at = Instant::now() + backoff.next(retry_after);
+                    sync_at = tries.next(retry_after);
                     log::warn!("account {}: offline, retrying: {e}", self.account.0);
                     self.report(&mut state, AccountState::Offline(e));
                     sync_at
@@ -295,7 +298,7 @@ impl Worker {
 
     /// While the mail service is blocked: the Outbox only (the submission is its own service).
     /// Returns when to try the Outbox again; a refused sign-in waits for a wake or new work.
-    async fn send_while_blocked(&self, backoff: &mut Backoff) -> Instant {
+    async fn send_while_blocked(&self, tries: &mut Tries) -> Instant {
         let sent = {
             self.signals.take_kick();
             let _guard = self.signals.page_gate.lock().await;
@@ -303,7 +306,7 @@ impl Worker {
         };
         match sent {
             Ok(()) => {
-                backoff.reset();
+                tries.reset();
                 self.deadline(Instant::now() + MAX_SLEEP).await
             }
             Err(Error::Auth(reason)) => {
@@ -316,7 +319,7 @@ impl Worker {
                     Error::Server { retry_after, .. } => retry_after,
                     _ => None,
                 };
-                Instant::now() + backoff.next(retry_after)
+                tries.next(retry_after)
             }
         }
     }

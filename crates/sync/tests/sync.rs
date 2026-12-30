@@ -280,6 +280,39 @@ async fn offline_backs_off_and_recovers() {
     assert!(!after.iter().any(|s| matches!(s, AccountState::Offline(_))));
 }
 
+/// Work done while the server is away tries at once, but it does not make the wait for the next try
+/// longer: else ten actions in a row keep the Account offline for minutes after the server is back.
+#[tokio::test(start_paused = true)]
+async fn work_while_offline_does_not_make_the_wait_longer() {
+    let fake = Fake::new(gmail_folders());
+    fake.page((1..=6).map(inbox).collect(), "c1", false);
+    let mut t = setup(gmail_account(), fake.clone()).await;
+    t.start();
+    run_for(1).await;
+    t.events();
+
+    fake.script().down = Some(Error::Offline("no route to host".into()));
+    for n in 1..=6 {
+        let (thread, _) = t.find(n).await;
+        t.engine.archive(thread).await.unwrap();
+        t.engine.wake(t.account);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(
+        fake.calls("connect").len() >= 7,
+        "a try at once for each action"
+    );
+    assert!(matches!(
+        states(&t.events()).as_slice(),
+        [.., AccountState::Offline(_)]
+    ));
+
+    fake.script().down = None;
+    run_for(6).await;
+    assert_eq!(states(&t.events()), vec![AccountState::Idle]);
+    assert_eq!(fake.script().applied.len(), 6);
+}
+
 /// A server that can only diff (contract v14b `DeltaKind::FullDiff`) is synced at the poll of
 /// the profile's `semantics`, not at the app's poll.
 #[tokio::test(start_paused = true)]

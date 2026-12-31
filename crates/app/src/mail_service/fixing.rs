@@ -11,7 +11,7 @@ use cxx_qt_lib::QString;
 use hyperbox_core::contract::model::{AccountId, Issuer};
 use hyperbox_core::contract::{Blocked, Error};
 use hyperbox_imap::Fingerprint;
-use hyperbox_sync::{AccountState, Event, OutboxState};
+use hyperbox_sync::{AccountState, Event, OutboxState, SyncPhase};
 use serde_json::json;
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
@@ -50,12 +50,15 @@ impl Answer {
 
 /// Waits for the Account's first answer after a fix, from `events` (subscribed before the fix
 /// started). `now` gives the engine's state of the Account and whether one of its services is
-/// still blocked; it decides after missed events and at the `limit`.
+/// still blocked; it decides after missed events and at the `limit`. A first sync can take longer
+/// than the `limit`: it works when its `phase` is past the folders, because the server has answered
+/// then.
 pub async fn answer(
     events: &mut Receiver<Event>,
     account: AccountId,
     limit: Duration,
     now: impl Fn() -> (Option<AccountState>, bool),
+    phase: impl Fn() -> Option<SyncPhase>,
 ) -> Answer {
     let deadline = Instant::now() + limit;
     loop {
@@ -65,6 +68,12 @@ pub async fn answer(
                 return match state.as_ref().and_then(of_state) {
                     Some(Answer::Works) if blocked => Answer::Refused,
                     Some(answer) => answer,
+                    // Not `Folders`: some sources connect without a request to the server.
+                    None if !blocked
+                        && matches!(phase(), Some(SyncPhase::Headers | SyncPhase::Changes)) =>
+                    {
+                        Answer::Works
+                    }
                     None => Answer::Failed,
                 };
             }
@@ -189,7 +198,14 @@ impl qobject::MailService {
         s.spawn(async move {
             let (state, text) = match start(s).await {
                 Ok(()) => {
-                    let answer = answer(&mut events, id, ANSWER_LIMIT, || engine_now(s, id)).await;
+                    let answer = answer(
+                        &mut events,
+                        id,
+                        ANSWER_LIMIT,
+                        || engine_now(s, id),
+                        || s.engine.sync_phase(id),
+                    )
+                    .await;
                     (answer.name(), String::new())
                 }
                 Err(Error::Blocked {
@@ -225,6 +241,8 @@ impl qobject::MailService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hyperbox_conformance::engine::{gmail_account, run_for, setup};
+    use hyperbox_conformance::mail::{Fake, Script, gmail_folders};
     use hyperbox_core::contract::{Blocked, Error};
     use hyperbox_sync::{OutboxId, Service};
     use tokio::sync::broadcast;
@@ -251,7 +269,14 @@ mod tests {
             tx.send(event).expect("a receiver");
         }
         drop(tx);
-        answer(&mut rx, ME, Duration::from_secs(5), move || now.clone()).await
+        answer(
+            &mut rx,
+            ME,
+            Duration::from_secs(5),
+            move || now.clone(),
+            || None,
+        )
+        .await
     }
 
     #[tokio::test]
@@ -321,13 +346,19 @@ mod tests {
     #[tokio::test]
     async fn with_no_answer_in_time_the_engine_state_decides() {
         let (_tx, mut rx) = broadcast::channel::<Event>(8);
-        for (now, expected) in [
-            ((Some(AccountState::Idle), false), Answer::Works),
-            ((Some(AccountState::Idle), true), Answer::Refused),
-            ((Some(AccountState::Syncing), false), Answer::Failed),
-            ((None, false), Answer::Failed),
+        let syncing = || Some(AccountState::Syncing);
+        for (now, phase, expected) in [
+            ((Some(AccountState::Idle), false), None, Answer::Works),
+            ((Some(AccountState::Idle), true), None, Answer::Refused),
+            ((syncing(), false), None, Answer::Failed),
+            ((syncing(), false), Some(SyncPhase::Folders), Answer::Failed),
+            ((syncing(), false), Some(SyncPhase::Headers), Answer::Works),
+            ((syncing(), false), Some(SyncPhase::Changes), Answer::Works),
+            ((syncing(), true), Some(SyncPhase::Changes), Answer::Failed),
+            ((None, false), None, Answer::Failed),
         ] {
-            let got = answer(&mut rx, ME, Duration::from_millis(20), move || now.clone()).await;
+            let limit = Duration::from_millis(20);
+            let got = answer(&mut rx, ME, limit, move || now.clone(), || phase).await;
             assert_eq!(got, expected);
         }
     }
@@ -340,9 +371,13 @@ mod tests {
             .expect("a receiver");
         tx.send(state(ME, AccountState::Syncing))
             .expect("a receiver");
-        let refused = answer(&mut rx, ME, Duration::from_millis(20), || {
-            (Some(AccountState::SignInNeeded), false)
-        })
+        let refused = answer(
+            &mut rx,
+            ME,
+            Duration::from_millis(20),
+            || (Some(AccountState::SignInNeeded), false),
+            || None,
+        )
         .await;
         // Not answered at the lag: the limit decided.
         assert_eq!(refused, Answer::Refused);
@@ -350,10 +385,52 @@ mod tests {
             .expect("a receiver");
         tx.send(state(ME, AccountState::Syncing))
             .expect("a receiver");
-        let works = answer(&mut rx, ME, Duration::from_millis(20), || {
-            (Some(AccountState::Idle), false)
-        })
+        let works = answer(
+            &mut rx,
+            ME,
+            Duration::from_millis(20),
+            || (Some(AccountState::Idle), false),
+            || None,
+        )
         .await;
         assert_eq!(works, Answer::Works);
+    }
+
+    /// The answer of an account with a refused password, after a fix and with a server that is slow
+    /// as `slow` says. The sync still runs at the limit.
+    async fn answer_of_a_long_sync(slow: impl FnOnce(&mut Script)) -> Answer {
+        let fake = Fake::new(gmail_folders());
+        fake.script().down = Some(Error::Auth("the password is wrong".into()));
+        let t = setup(gmail_account(), fake.clone()).await;
+        t.start();
+        run_for(1).await;
+        let state = || t.engine.account_state(t.account);
+        assert_eq!(state(), Some(AccountState::SignInNeeded));
+
+        fake.script().down = None;
+        slow(&mut fake.script());
+        let mut events = t.engine.events();
+        t.engine.wake(t.account);
+        let now = || (state(), false);
+        let phase = || t.engine.sync_phase(t.account);
+        let got = answer(&mut events, t.account, ANSWER_LIMIT, now, phase).await;
+        assert_eq!(state(), Some(AccountState::Syncing));
+        got
+    }
+
+    /// The new password works and the first sync takes longer than the limit: the server has
+    /// answered, so the answer is not that it failed.
+    #[tokio::test(start_paused = true)]
+    async fn a_sync_that_still_runs_at_the_limit_works() {
+        let got = answer_of_a_long_sync(|s| s.sync_delay = Some(ANSWER_LIMIT * 2)).await;
+        assert_eq!(got, Answer::Works);
+    }
+
+    /// `connect` of Gmail's API and of Outlook asks the server nothing, so a sync that waits for
+    /// the folders is no sign that the server let the account in.
+    #[tokio::test(start_paused = true)]
+    async fn a_server_that_does_not_answer_is_not_a_fix_that_works() {
+        let got = answer_of_a_long_sync(|s| s.folders_delay = Some(ANSWER_LIMIT * 2)).await;
+        assert_eq!(got, Answer::Failed);
     }
 }

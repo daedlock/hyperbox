@@ -85,6 +85,8 @@ pub struct Script {
     pub pages: VecDeque<Result<Changes>>,
     /// While set, every call fails with this error (offline, sign-in expired).
     pub down: Option<Error>,
+    /// `folders` waits this long before it answers.
+    pub folders_delay: Option<Duration>,
     /// `sync` waits this long before it answers (a slow server).
     pub sync_delay: Option<Duration>,
     /// `send` takes the Message (it is in `sent`), then waits this long before it answers:
@@ -516,9 +518,12 @@ impl MailSource for Fake {
     fn folders(&self) -> BoxFuture<'_, Result<Vec<RemoteFolder>>> {
         let r = self
             .call("folders")
-            .map(|s| (s.folders.clone(), s.panic_on_folders));
+            .map(|s| (s.folders.clone(), s.panic_on_folders, s.folders_delay));
         Box::pin(async move {
-            let (folders, panic) = r?;
+            let (folders, panic, delay) = r?;
+            if let Some(d) = delay {
+                tokio::time::sleep(d).await;
+            }
             assert!(!panic, "the fake source fails on purpose");
             Ok(folders)
         })

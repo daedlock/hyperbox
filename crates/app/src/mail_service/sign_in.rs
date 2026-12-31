@@ -300,9 +300,13 @@ async fn signed_in_again(
     for service in s.engine.blocked(account).into_keys() {
         s.engine.retry_service(account, service);
     }
-    let answer = fixing::answer(events, account, fixing::ANSWER_LIMIT, || {
-        engine_now(s, account)
-    })
+    let answer = fixing::answer(
+        events,
+        account,
+        fixing::ANSWER_LIMIT,
+        || engine_now(s, account),
+        || s.engine.sync_phase(account),
+    )
     .await;
     match answer {
         // Only an Account on IMAP has a card to say it: the provider refused the mail of the new

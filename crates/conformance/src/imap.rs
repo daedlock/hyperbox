@@ -129,6 +129,10 @@ pub struct Server {
     /// Mailboxes that open and refuse each command that has the text in it, with the answer
     /// (the mail files cannot be read).
     pub refused_mail: Vec<(String, String, String)>,
+    /// EXAMINE and SELECT answer NO "Unsafe Login" until the connection sends ID (163.com).
+    pub require_id: bool,
+    /// The line sent for ID when the server advertises it; `None` sends a name and version.
+    pub id_reply: Option<String>,
 }
 
 impl Server {
@@ -322,6 +326,8 @@ impl FakeImap {
             refused_mail: Vec::new(),
             stale_status: Vec::new(),
             alpn: Vec::new(),
+            require_id: false,
+            id_reply: None,
         }));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -422,6 +428,7 @@ struct Conn {
     read_only: bool,
     authenticated: bool,
     qresync: bool,
+    id: bool,
 }
 
 /// What the loop does after an answer.
@@ -443,6 +450,7 @@ where
         read_only: false,
         authenticated: false,
         qresync: false,
+        id: false,
     };
     if stage != Stage::Upgraded {
         let greeting = server.lock().unwrap().greeting.clone();
@@ -708,6 +716,23 @@ fn handle(server: &mut Server, conn: &mut Conn, tag: &str, args: &[Tok]) -> (Str
         "LOGOUT" => return (format!("* BYE bye\r\n{}", ok("done")), Next::Close),
         "NOOP" => out += &ok("done"),
         _ if !conn.authenticated => out += &format!("{tag} BAD sign in first\r\n"),
+        "ID" => {
+            if server
+                .capabilities
+                .iter()
+                .any(|c| c.eq_ignore_ascii_case("ID"))
+            {
+                conn.id = true;
+                let line = server
+                    .id_reply
+                    .clone()
+                    .unwrap_or_else(|| "* ID (\"name\" \"FakeImap\" \"version\" \"1\")".into());
+                out += &format!("{line}\r\n");
+                out += &ok("id");
+            } else {
+                out += &format!("{tag} BAD unknown command\r\n");
+            }
+        }
         "ENABLE" => {
             if server.capabilities.iter().any(|c| c == "QRESYNC") {
                 conn.qresync = true;
@@ -771,6 +796,12 @@ fn handle(server: &mut Server, conn: &mut Conn, tag: &str, args: &[Tok]) -> (Str
             }
         }
         "SELECT" | "EXAMINE" => {
+            if server.require_id && !conn.id {
+                return (
+                    format!("{tag} NO Unsafe Login. Please contact kefu@188.com for help\r\n"),
+                    Next::Continue,
+                );
+            }
             let path = rest[0].text();
             let condstore = server.capabilities.iter().any(|c| c == "CONDSTORE");
             let highest = server

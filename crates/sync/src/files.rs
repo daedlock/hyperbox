@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use hyperbox_core::contract::model::{AccountId, AttachmentInfo, MessageId};
-use hyperbox_core::contract::source::{MailSource, Priority, Progress};
+use hyperbox_core::contract::source::{Priority, Progress};
 use hyperbox_core::contract::store::{CachedFile, CachedKind};
 use hyperbox_core::contract::{Error, Result};
 use hyperbox_core::private_fs;
@@ -108,6 +108,8 @@ struct Claim {
 
 impl Drop for Claim {
     fn drop(&mut self) {
+        // The map first, as in `join`: nobody joins a transfer that ends here.
+        let mut all = self.files.downloads();
         let mut state = self.download.lock();
         match self.priority {
             Priority::Now => state.people -= 1,
@@ -117,8 +119,9 @@ impl Drop for Claim {
             if let Some(task) = state.task.take() {
                 task.abort();
             }
-            drop(state);
-            self.files.forget_download(&self.key, &self.download);
+            if (all.get(&self.key)).is_some_and(|d| Arc::ptr_eq(d, &self.download)) {
+                all.remove(&self.key);
+            }
         }
     }
 }
@@ -130,22 +133,68 @@ impl Download {
 }
 
 impl Files {
-    fn forget_download(&self, key: &Key, download: &Arc<Download>) {
-        let mut all = self
-            .downloads
+    fn downloads(&self) -> std::sync::MutexGuard<'_, HashMap<Key, Arc<Download>>> {
+        self.downloads
             .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Joins the download of this file, or starts it with `transfer`. One step: a request that
+    /// is cancelled after it leaves a transfer that runs or no download, never one that nobody
+    /// started.
+    fn join(
+        self: &Arc<Self>,
+        key: Key,
+        priority: Priority,
+        transfer: impl FnOnce(Arc<Download>) -> AbortHandle,
+    ) -> Claim {
+        let mut all = self.downloads();
+        let download = Arc::clone(all.entry(key.clone()).or_insert_with(|| {
+            Arc::new(Download {
+                progress: watch::channel((0, 0)).0,
+                done: watch::channel(None).0,
+                state: Mutex::new(Waiting {
+                    people: 0,
+                    background: false,
+                    priority,
+                    task: None,
+                }),
+            })
+        }));
+        let mut state = download.lock();
+        match priority {
+            Priority::Now => state.people += 1,
+            Priority::Background => state.background = true,
+        }
+        // A person takes over a background download that has no byte yet.
+        let takes_over = priority == Priority::Now
+            && state.priority == Priority::Background
+            && download.progress.borrow().0 == 0;
+        if takes_over && let Some(task) = state.task.take() {
+            task.abort();
+            state.priority = Priority::Now;
+        }
+        if state.task.is_none() && download.done.borrow().is_none() {
+            state.task = Some(transfer(Arc::clone(&download)));
+        }
+        drop(state);
+        Claim {
+            files: Arc::clone(self),
+            key,
+            download,
+            priority,
+        }
+    }
+
+    fn forget_download(&self, key: &Key, download: &Arc<Download>) {
+        let mut all = self.downloads();
         if all.get(key).is_some_and(|d| Arc::ptr_eq(d, download)) {
             all.remove(key);
         }
     }
 
     fn busy_for_people(&self) -> bool {
-        self.downloads
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .values()
-            .any(|d| d.lock().people > 0)
+        self.downloads().values().any(|d| d.lock().people > 0)
     }
 }
 
@@ -235,7 +284,11 @@ impl Engine {
         if let Some(path) = self.cached(message, part, CachedKind::File).await? {
             return Ok(path);
         }
-        let claim = self.claim(&files, message, part, priority).await?;
+        let claim = files.join((message, part.to_owned()), priority, |download| {
+            let (inner, files) = (Arc::downgrade(&self.inner), Arc::clone(&files));
+            let transfer = transfer(inner, files, download, message, part.to_owned(), priority);
+            self.inner.runtime.spawn(transfer).abort_handle()
+        });
         let mut done = claim.download.done.subscribe();
         let mut moved = claim.download.progress.subscribe();
         loop {
@@ -336,179 +389,64 @@ impl Engine {
     fn now(&self) -> i64 {
         self.inner.clock.now_ms() / 1000
     }
-
-    /// Joins the download of this file, or starts it.
-    async fn claim(
-        &self,
-        files: &Arc<Files>,
-        message: MessageId,
-        part: &str,
-        priority: Priority,
-    ) -> Result<Claim> {
-        let key = (message, part.to_owned());
-        let existing = files
-            .downloads
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&key)
-            .cloned();
-        let start = match existing {
-            Some(download) => {
-                let mut state = download.lock();
-                match priority {
-                    Priority::Now => state.people += 1,
-                    Priority::Background => state.background = true,
-                }
-                // A person takes over a background download that has no byte yet.
-                let restart = priority == Priority::Now
-                    && state.priority == Priority::Background
-                    && download.progress.borrow().0 == 0;
-                if restart {
-                    if let Some(task) = state.task.take() {
-                        task.abort();
-                    }
-                    state.priority = Priority::Now;
-                }
-                drop(state);
-                let claim = Claim {
-                    files: Arc::clone(files),
-                    key,
-                    download,
-                    priority,
-                };
-                if !restart {
-                    return Ok(claim);
-                }
-                claim
-            }
-            None => {
-                let download = Arc::new(Download {
-                    progress: watch::channel((0, 0)).0,
-                    done: watch::channel(None).0,
-                    state: Mutex::new(Waiting {
-                        people: usize::from(priority == Priority::Now),
-                        background: priority == Priority::Background,
-                        priority,
-                        task: None,
-                    }),
-                });
-                let raced = {
-                    let mut all = files
-                        .downloads
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner);
-                    let raced = all.contains_key(&key);
-                    if !raced {
-                        all.insert(key.clone(), Arc::clone(&download));
-                    }
-                    raced
-                };
-                if raced {
-                    // Another request started it meanwhile: join that one.
-                    return Box::pin(self.claim(files, message, part, priority)).await;
-                }
-                Claim {
-                    files: Arc::clone(files),
-                    key,
-                    download,
-                    priority,
-                }
-            }
-        };
-        let meta = {
-            let id = message;
-            self.inner
-                .db
-                .call(move |s| s.store.message(id).map(|(_, meta, _)| meta))
-                .await
-        };
-        let meta = match meta {
-            Ok(meta) => meta,
-            Err(e) => {
-                start.download.done.send_replace(Some(Err(e)));
-                return Ok(start);
-            }
-        };
-        let Some(info) = meta.attachments.iter().find(|a| a.part == part).cloned() else {
-            start.download.done.send_replace(Some(Err(Error::NotFound(
-                "The message has no such attachment.".into(),
-            ))));
-            return Ok(start);
-        };
-        let source = self
-            .loops()
-            .running
-            .get(&meta.account)
-            .map(|r| Arc::clone(&r.worker.source));
-        let Some(source) = source else {
-            start.download.done.send_replace(Some(Err(Error::Invalid(
-                "The account does not sync.".into(),
-            ))));
-            return Ok(start);
-        };
-        let priority = start.download.lock().priority;
-        let task = self.inner.runtime.spawn(transfer(
-            self.inner.db.clone(),
-            Arc::clone(files),
-            Arc::clone(&start.download),
-            source,
-            meta.remote_id,
-            info,
-            message,
-            priority,
-        ));
-        start.download.lock().task = Some(task.abort_handle());
-        Ok(start)
-    }
 }
 
 /// Downloads one file into the cache, then tells everybody who waits.
-#[allow(clippy::too_many_arguments)]
 async fn transfer(
-    db: Db,
+    inner: Weak<Inner>,
     files: Arc<Files>,
     download: Arc<Download>,
-    source: Arc<dyn MailSource>,
-    remote_id: String,
-    info: AttachmentInfo,
     message: MessageId,
+    part: String,
     priority: Priority,
 ) {
-    let moved = Arc::clone(&download);
+    let result = fetch(&inner, &files, &download, message, &part, priority).await;
+    download.done.send_replace(Some(result));
+    download.lock().task = None;
+    files.forget_download(&(message, part), &download);
+}
+
+async fn fetch(
+    inner: &Weak<Inner>,
+    files: &Arc<Files>,
+    download: &Arc<Download>,
+    message: MessageId,
+    part: &str,
+    priority: Priority,
+) -> Result<PathBuf> {
+    let gone = || Error::Invalid("The sync engine is shut down.".into());
+    let db = inner.upgrade().ok_or_else(gone)?.db.clone();
+    let meta = db
+        .call(move |s| s.store.message(message).map(|(_, meta, _)| meta))
+        .await?;
+    let info = (meta.attachments.iter().find(|a| a.part == part))
+        .ok_or_else(|| Error::NotFound("The message has no such attachment.".into()))?;
+    let source = inner
+        .upgrade()
+        .ok_or_else(gone)?
+        .loops
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .running
+        .get(&meta.account)
+        .map(|r| Arc::clone(&r.worker.source))
+        .ok_or_else(|| Error::Invalid("The account does not sync.".into()))?;
+    let moved = Arc::clone(download);
     let progress: &Progress = &move |got, of| {
         moved.progress.send_replace((got, of));
     };
     let bytes = loop {
         match source
-            .fetch_attachment(&remote_id, &info.part, priority, progress)
-            .await
+            .fetch_attachment(&meta.remote_id, part, priority, progress)
+            .await?
         {
-            Ok(Some(bytes)) => break Ok(bytes),
-            Ok(None) => tokio::time::sleep(BUSY_RETRY).await,
-            Err(e) => break Err(e),
+            Some(bytes) => break bytes,
+            None => tokio::time::sleep(BUSY_RETRY).await,
         }
     };
-    let result = match bytes {
-        Ok(bytes) => match write_partial(&files, message, &info.part, bytes).await {
-            Ok(partial) => {
-                commit(
-                    &db,
-                    &files,
-                    message,
-                    &info.part,
-                    CachedKind::File,
-                    safe_name(&info.name),
-                    partial,
-                )
-                .await
-            }
-            Err(e) => Err(e),
-        },
-        Err(e) => Err(e),
-    };
-    download.done.send_replace(Some(result));
-    download.lock().task = None;
-    files.forget_download(&(message, info.part), &download);
+    let partial = write_partial(files, message, part, bytes).await?;
+    let name = safe_name(&info.name);
+    commit(&db, files, message, part, CachedKind::File, name, partial).await
 }
 
 /// A partial file, removed when it is dropped before it was renamed into place.

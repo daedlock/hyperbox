@@ -547,3 +547,43 @@ async fn a_person_takes_over_a_background_download_that_waits_for_the_connection
     assert_eq!(std::fs::read(path).unwrap(), PDF);
     assert_eq!(t.fake.script().file_priorities, vec![Priority::Now]);
 }
+
+/// The first request can go away at any point: also after it entered the download, and before
+/// the transfer started. The second one that waits for the same file still gets it.
+#[tokio::test(start_paused = true)]
+async fn a_second_request_gets_the_file_when_the_first_goes_away_early() {
+    use std::future::Future;
+    use std::task::{Context, Waker};
+    for polls in 1..=4 {
+        let t = Synced::new(Vec::new(), 1 << 30).await;
+        let m1 = t.message("m1").await;
+        t.serve("m1", "2", PDF);
+        t.fake.script().file_step = Duration::from_secs(1);
+        let first = t.engine.clone();
+        let mut first = Box::pin(async move {
+            first
+                .attachment_file(m1, "2", Priority::Now, |_, _| {})
+                .await
+        });
+        for _ in 0..polls {
+            let polled = first.as_mut().poll(&mut Context::from_waker(Waker::noop()));
+            assert!(polled.is_pending());
+            // The paused clock goes on only when no store call runs.
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        let second = t.engine.clone();
+        let second = tokio::spawn(async move {
+            second
+                .attachment_file(m1, "2", Priority::Now, |_, _| {})
+                .await
+        });
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        drop(first);
+        let path = tokio::time::timeout(Duration::from_secs(60), second)
+            .await
+            .unwrap_or_else(|_| panic!("the file loads forever (first gone after {polls} polls)"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), PDF);
+    }
+}

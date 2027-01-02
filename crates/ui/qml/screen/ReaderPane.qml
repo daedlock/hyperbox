@@ -136,17 +136,28 @@ ColumnLayout {
     // shorter clamps contentY at once, before the layout moves `held`, and keep() must not count
     // that move twice. It lasts one layout pass.
     property real boundsFix: 0
+    // How far `held` went down past the end that the page still has: a page that gets longer moves
+    // its items before it has its new height. It lasts until the next frame, which has that height.
+    property real pastEnd: 0
+    Connections {
+        target: root.Window.window
+        enabled: root.pastEnd > 0
+        function onAfterAnimating() { root.pastEnd = 0 }
+    }
     function hold(item) {
         following = false
         held = item
         heldTop = item.mapToItem(scroll.contentItem, 0, 0).y
         boundsFix = 0
+        pastEnd = 0
     }
     function keep() {
         if (!held) return
         const top = held.mapToItem(scroll.contentItem, 0, 0).y
         const bottom = Math.max(scroll.originY, scroll.originY + scroll.contentHeight - scroll.height)
-        scroll.contentY = Math.max(scroll.originY, Math.min(bottom, scroll.contentY - boundsFix + top - heldTop))
+        const y = scroll.contentY - boundsFix + pastEnd + top - heldTop
+        scroll.contentY = Math.max(scroll.originY, Math.min(bottom, y))
+        pastEnd = Math.max(0, y - bottom)
         heldTop = top
         boundsFix = 0
     }
@@ -340,9 +351,12 @@ ColumnLayout {
                     root.clampGlide = null
                     if (scroll.contentY !== y) root.glide(scroll.contentY - y, glide.curve, glide.duration)
                 }
-                if (!root.held || scroll.contentY === y) return
-                root.boundsFix += scroll.contentY - y
-                Qt.callLater(root.endBoundsFix)
+                if (!root.held) return
+                if (scroll.contentY !== y) {
+                    root.boundsFix += scroll.contentY - y
+                    Qt.callLater(root.endBoundsFix)
+                }
+                if (root.pastEnd > 0) root.keep()
             }
             topPadding: 4
             leftPadding: root.columnPad

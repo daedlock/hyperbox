@@ -131,6 +131,138 @@ async fn newer_edits_of_one_item_replace_older_ones_in_the_queue() {
     );
 }
 
+fn schedule(id: &str, name: &str) -> Schedule {
+    Schedule {
+        id: id.into(),
+        name: name.into(),
+        timezone: "Europe/Berlin".into(),
+        ..Default::default()
+    }
+}
+
+/// Back online: the queue goes out, and the refresh shows what the service has.
+async fn back_online(demo: &DemoService, client: &Client, local: &mut Local) -> Vec<String> {
+    demo.set_reachable(true);
+    let drained = local.drain(client).await;
+    let refused = drained
+        .refused
+        .iter()
+        .map(|(_, f)| f.text().to_owned())
+        .collect();
+    assert!(drained.waiting.is_none() && local.data.queue.is_empty());
+    local.refresh(client).await.unwrap();
+    refused
+}
+
+/// An event type made offline needs its schedule, also when the schedule is edited after it.
+#[tokio::test]
+async fn an_event_type_made_offline_stays_when_its_new_schedule_is_edited_again() {
+    let (demo, client) = on();
+    let mut local = Local::memory().at(Some(NOW));
+    local.refresh(&client).await.unwrap();
+    demo.set_reachable(false);
+    local.edit(Edit::PutSchedule {
+        schedule: schedule("evenings", "Evenings"),
+    });
+    let mut et = renamed(&local, "et2", "Evening call");
+    (et.id, et.slug) = ("evening".into(), "evening".into());
+    et.config.schedule_id = "evenings".into();
+    local.edit(Edit::PutEventType { event_type: et });
+    local.edit(Edit::PutSchedule {
+        schedule: schedule("evenings", "Late evenings"),
+    });
+    assert_eq!(
+        back_online(&demo, &client, &mut local).await,
+        [] as [&str; 0]
+    );
+    assert!(local.data.event_types.iter().any(|e| e.id == "evening"));
+    let kept = local.data.schedules.iter().find(|s| s.id == "evenings");
+    assert_eq!(kept.unwrap().name, "Late evenings");
+}
+
+/// The other way round: an event type that already waits is moved to a schedule made after it.
+#[tokio::test]
+async fn an_event_type_edited_offline_can_take_a_schedule_made_after_its_first_edit() {
+    let (demo, client) = on();
+    let mut local = Local::memory().at(Some(NOW));
+    local.refresh(&client).await.unwrap();
+    demo.set_reachable(false);
+    let mut et = renamed(&local, "et2", "Evening call");
+    local.edit(Edit::PutEventType {
+        event_type: et.clone(),
+    });
+    local.edit(Edit::PutSchedule {
+        schedule: schedule("evenings", "Evenings"),
+    });
+    et.config.schedule_id = "evenings".into();
+    local.edit(Edit::PutEventType { event_type: et });
+    assert_eq!(
+        back_online(&demo, &client, &mut local).await,
+        [] as [&str; 0]
+    );
+    assert_eq!(local.data.event_types[1].config.schedule_id, "evenings");
+}
+
+/// A link that one event type gives up offline goes to another; a later edit of the first keeps
+/// that order.
+#[tokio::test]
+async fn a_link_given_up_offline_goes_to_another_event_type() {
+    let (demo, client) = on();
+    let mut local = Local::memory().at(Some(NOW));
+    local.refresh(&client).await.unwrap();
+    demo.set_reachable(false);
+    let mut first = renamed(&local, "et2", "Intro call");
+    let freed = std::mem::replace(&mut first.slug, "hello".into());
+    local.edit(Edit::PutEventType {
+        event_type: first.clone(),
+    });
+    let mut second = renamed(&local, "et1", "Quick call");
+    second.slug = freed.clone();
+    local.edit(Edit::PutEventType { event_type: second });
+    first.title = "Hello".into();
+    local.edit(Edit::PutEventType { event_type: first });
+    assert_eq!(
+        back_online(&demo, &client, &mut local).await,
+        [] as [&str; 0]
+    );
+    let slugs: Vec<&str> = local
+        .data
+        .event_types
+        .iter()
+        .take(2)
+        .map(|e| e.slug.as_str())
+        .collect();
+    assert_eq!(slugs, [freed.as_str(), "hello"]);
+}
+
+/// An edit that comes while its older one is on its way is sent after it, and the answer to the
+/// older one does not take its place in the copy. A refusal of the older one is not told: the
+/// newer one has the person's last word.
+#[tokio::test]
+async fn an_edit_made_while_the_older_one_is_sent_goes_out_after_it() {
+    let (_demo, client) = on();
+    let mut local = Local::memory().at(Some(NOW));
+    local.refresh(&client).await.unwrap();
+    let mut clash = renamed(&local, "et2", "First");
+    clash.slug = "30-min-meeting".into();
+    for older in [renamed(&local, "et2", "First"), clash] {
+        local.edit(Edit::PutEventType { event_type: older });
+        let sending = local.next_edit().unwrap();
+        let newer = EventType {
+            slug: "intro-call".into(),
+            ..renamed(&local, "et2", "Second")
+        };
+        local.edit(Edit::PutEventType { event_type: newer });
+        let answer = send(&client, &sending).await;
+        let mut drained = Drained::default();
+        assert!(local.finish(&sending, answer, &mut drained));
+        assert_eq!(drained.refused.len(), 0);
+        assert_eq!(local.data.event_types[1].title, "Second");
+        local.drain(&client).await;
+        assert_eq!(client.event_types().await.unwrap()[1].title, "Second");
+    }
+}
+
 /// The worst cut: the app quits after the edit, before the send. The edit is in the file, and
 /// the next run sends it; a delete of an item the service never had is done, not refused.
 #[tokio::test]

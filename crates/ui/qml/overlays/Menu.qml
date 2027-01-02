@@ -129,7 +129,15 @@ T.Menu {
                 const typed = event.text.toUpperCase()
                 const key = (event.modifiers & Qt.ShiftModifier) && /^[A-Z]$/.test(typed) ? "SHIFT " + typed : typed
                 const hit = control.navigable().map(i => control.itemAt(i)).find(i => i.kbd.toUpperCase() === key)
-                if (!hit) return
+                if (!hit) {
+                    // A letter that no item has: then no item is current, so the space in words that
+                    // a person types here ("tomorrow 9am") chooses nothing. Esc and Tab have a text too.
+                    if (event.key < Qt.Key_Escape) {
+                        control.currentIndex = -1
+                        list.forceActiveFocus(Qt.OtherFocusReason)
+                    }
+                    return
+                }
                 if (hit.enabled) hit.click()
             }
             }

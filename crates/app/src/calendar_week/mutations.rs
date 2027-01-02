@@ -13,6 +13,10 @@ use hyperbox_store::{
     calendar_queue::LocalChange,
 };
 use jiff::civil::Date;
+use std::{
+    collections::HashSet,
+    sync::{LazyLock, Mutex},
+};
 
 pub(crate) struct Draft {
     pub recurrence: String,
@@ -48,22 +52,44 @@ async fn destination(id: i64) -> Result<Calendar> {
         .await
 }
 
-/// The uids of the events changed in Hyperbox since it started: the calendar notifications
-/// never tell the person about their own changes made on this PC (calendar.md CR2).
-static OWN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+/// The uids of the events that the person changed in Hyperbox since it started: the calendar
+/// notifications never tell the person about their own changes made on this PC (calendar.md CR2).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct OwnChanges {
+    /// Events the person organizes: each change is theirs, also in the copy of another of their
+    /// accounts that is a guest.
+    pub organized: HashSet<String>,
+    /// Invitations the person removed or declined: one that then goes away was not cancelled.
+    pub left: HashSet<String>,
+}
 
-pub(crate) fn own_changes() -> std::collections::HashSet<String> {
-    OWN.lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .cloned()
-        .collect()
+impl OwnChanges {
+    fn note(&mut self, uid: &str, change: &Change) {
+        match change {
+            // The organizer can still move or cancel an event that the person answered.
+            Change::Answer(Rsvp::Yes | Rsvp::Maybe | Rsvp::Unanswered) => {
+                self.left.remove(uid);
+            }
+            Change::Answer(Rsvp::No) | Change::Remove => {
+                self.left.insert(uid.to_owned());
+            }
+            _ => {
+                self.organized.insert(uid.to_owned());
+            }
+        }
+    }
+}
+
+static OWN: LazyLock<Mutex<OwnChanges>> = LazyLock::new(Mutex::default);
+
+pub(crate) fn own_changes() -> OwnChanges {
+    OWN.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 async fn enqueue(calendar: i64, action: EventAction, change: Queued) -> Result<()> {
     OWN.lock()
         .unwrap_or_else(|e| e.into_inner())
-        .push(action.uid.clone());
+        .note(&action.uid, &action.change);
     let svc = service();
     let account = svc
         .calendar_write(move |store| {
@@ -531,4 +557,26 @@ pub(super) async fn reopen(
         svc.engine.send_calendar_actions(account);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_answer_is_not_a_change_of_the_event() {
+        let mut own = OwnChanges::default();
+        own.note("review", &Change::Answer(Rsvp::Yes));
+        assert!(own.organized.is_empty() && own.left.is_empty());
+        own.note("review", &Change::Answer(Rsvp::No));
+        assert!(own.organized.is_empty());
+        assert!(own.left.contains("review"));
+        // The person goes after all: a cancel is news again.
+        own.note("review", &Change::Answer(Rsvp::Maybe));
+        assert!(own.left.is_empty());
+        own.note("review", &Change::Remove);
+        assert!(own.left.contains("review"));
+        own.note("standup", &Change::Delete);
+        assert!(own.organized.contains("standup"));
+    }
 }

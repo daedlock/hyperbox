@@ -1,8 +1,9 @@
 //! Calendar changes by someone else (calendar.md "Notifications" C4, C5, C6, C8, CR2,
 //! CR3): each pass compares the events of the next 60 days with the copy seen at the last pass
 //! (the store keeps it, so changes made while Hyperbox was closed are found too). No IO here.
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
+use crate::calendar_week::mutations::OwnChanges;
 use hyperbox_core::contract::calendar::{CalendarEvent, GuestStatus, Role, Rsvp, When};
 use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
@@ -132,13 +133,13 @@ pub(super) struct Found {
 
 /// What changed between the last pass and now. `horizons` is each calendar's horizon at the last
 /// pass: a calendar without one was never seen (its first sync, CR2), and an event after the old
-/// horizon came in with the window, not from someone. `own` holds the uids of events changed in
-/// Hyperbox since it started: their changes are this PC's (CR2).
+/// horizon came in with the window, not from someone. `own` holds what the person changed in
+/// Hyperbox since it started: those changes are this PC's (CR2).
 pub(super) fn compare(
     before: &HashMap<i64, Seen>,
     horizons: &HashMap<i64, i64>,
     now: &HashMap<i64, Seen>,
-    own: &HashSet<String>,
+    own: &OwnChanges,
     now_ms: i64,
 ) -> Vec<Found> {
     let mut found = Vec::new();
@@ -146,7 +147,7 @@ pub(super) fn compare(
         let Some(&horizon) = horizons.get(&event.calendar) else {
             continue;
         };
-        if own.contains(&event.uid) || !event.guest || event.end_ms <= now_ms {
+        if own.organized.contains(&event.uid) || !event.guest || event.end_ms <= now_ms {
             continue;
         }
         let kind = match before.get(&id) {
@@ -188,7 +189,8 @@ pub(super) fn compare(
             && !old.cancelled
             && old.answer != Some(Rsvp::No)
             && old.end_ms > now_ms
-            && !own.contains(&old.uid)
+            && !own.organized.contains(&old.uid)
+            && !own.left.contains(&old.uid)
         {
             found.push(Found {
                 id,
@@ -445,7 +447,7 @@ mod tests {
             &HashMap::new(),
             &horizons(),
             &now,
-            &HashSet::new(),
+            &OwnChanges::default(),
             AT_14 - 60 * MIN,
         );
         assert_eq!(found.len(), 1);
@@ -455,10 +457,19 @@ mod tests {
             "Lina Haddad invited you · Sat 21 Nov, 14:00–15:00\nSame time as “Standup”"
         );
         // The calendar's first sync.
-        assert!(compare(&HashMap::new(), &HashMap::new(), &now, &HashSet::new(), 0).is_empty());
+        assert!(
+            compare(
+                &HashMap::new(),
+                &HashMap::new(),
+                &now,
+                &OwnChanges::default(),
+                0
+            )
+            .is_empty()
+        );
         // Beyond the old horizon: the window grew over it.
         let near: HashMap<_, _> = [(1, AT_14 - MIN)].into();
-        assert!(compare(&HashMap::new(), &near, &now, &HashSet::new(), 0).is_empty());
+        assert!(compare(&HashMap::new(), &near, &now, &OwnChanges::default(), 0).is_empty());
         // Already answered, or organized by the account.
         let mut answered = seen(AT_14);
         answered.answer = Some(Rsvp::Yes);
@@ -466,7 +477,16 @@ mod tests {
         mine.guest = false;
         for event in [answered, mine] {
             let now: HashMap<_, _> = [(7, event)].into();
-            assert!(compare(&HashMap::new(), &horizons(), &now, &HashSet::new(), 0).is_empty());
+            assert!(
+                compare(
+                    &HashMap::new(),
+                    &horizons(),
+                    &now,
+                    &OwnChanges::default(),
+                    0
+                )
+                .is_empty()
+            );
         }
     }
 
@@ -476,7 +496,7 @@ mod tests {
         let mut moved = seen(AT_14 + 60 * MIN);
         moved.etag = "2".into();
         let now: HashMap<_, _> = [(7, moved.clone())].into();
-        let found = compare(&before, &horizons(), &now, &HashSet::new(), 0);
+        let found = compare(&before, &horizons(), &now, &OwnChanges::default(), 0);
         assert_eq!(found[0].kind, Kind::Changed(vec![What::Time]));
         assert_eq!(
             changed(&moved, &before[&7], &[What::Time], &clock()),
@@ -492,7 +512,7 @@ mod tests {
         both.place = "Room 6".into();
         both.join = Some("https://meet.example.com/x".into());
         let now: HashMap<_, _> = [(7, both.clone())].into();
-        let found = compare(&before, &horizons(), &now, &HashSet::new(), 0);
+        let found = compare(&before, &horizons(), &now, &OwnChanges::default(), 0);
         let Kind::Changed(what) = &found[0].kind else {
             panic!()
         };
@@ -504,25 +524,41 @@ mod tests {
         let mut renamed = seen(AT_14);
         renamed.title = "Design sync".into();
         let now: HashMap<_, _> = [(7, renamed)].into();
-        assert!(compare(&before, &horizons(), &now, &HashSet::new(), 0).is_empty());
+        assert!(compare(&before, &horizons(), &now, &OwnChanges::default(), 0).is_empty());
     }
 
     #[test]
     fn a_change_made_in_hyperbox_or_after_the_end_is_quiet() {
         let before: HashMap<_, _> = [(7, seen(AT_14))].into();
         let now: HashMap<_, _> = [(7, seen(AT_14 + 60 * MIN))].into();
-        let own: HashSet<_> = ["design".to_owned()].into();
+        let own = OwnChanges {
+            organized: ["design".to_owned()].into(),
+            ..OwnChanges::default()
+        };
         assert!(compare(&before, &horizons(), &now, &own, 0).is_empty());
         assert!(
             compare(
                 &before,
                 &horizons(),
                 &now,
-                &HashSet::new(),
+                &OwnChanges::default(),
                 AT_14 + 3 * 60 * MIN
             )
             .is_empty()
         );
+    }
+
+    #[test]
+    fn an_invitation_the_person_left_is_not_cancelled_but_its_changes_show() {
+        let own = OwnChanges {
+            left: ["design".to_owned()].into(),
+            ..OwnChanges::default()
+        };
+        let before: HashMap<_, _> = [(7, seen(AT_14))].into();
+        assert!(compare(&before, &horizons(), &HashMap::new(), &own, 0).is_empty());
+        let now: HashMap<_, _> = [(7, seen(AT_14 + 60 * MIN))].into();
+        let found = compare(&before, &horizons(), &now, &own, 0);
+        assert_eq!(found[0].kind, Kind::Changed(vec![What::Time]));
     }
 
     #[test]
@@ -532,10 +568,16 @@ mod tests {
         off.cancelled = true;
         let now: HashMap<_, _> = [(7, off)].into();
         assert_eq!(
-            compare(&before, &horizons(), &now, &HashSet::new(), 0)[0].kind,
+            compare(&before, &horizons(), &now, &OwnChanges::default(), 0)[0].kind,
             Kind::Cancelled
         );
-        let gone = compare(&before, &horizons(), &HashMap::new(), &HashSet::new(), 0);
+        let gone = compare(
+            &before,
+            &horizons(),
+            &HashMap::new(),
+            &OwnChanges::default(),
+            0,
+        );
         assert_eq!(gone[0].kind, Kind::Cancelled);
         assert_eq!(
             cancelled(&gone[0].event, &clock()),
@@ -547,7 +589,16 @@ mod tests {
         let mut declined = seen(AT_14);
         declined.answer = Some(Rsvp::No);
         let before: HashMap<_, _> = [(7, declined)].into();
-        assert!(compare(&before, &horizons(), &HashMap::new(), &HashSet::new(), 0).is_empty());
+        assert!(
+            compare(
+                &before,
+                &horizons(),
+                &HashMap::new(),
+                &OwnChanges::default(),
+                0
+            )
+            .is_empty()
+        );
         let mut weekly = seen(AT_14);
         weekly.series = true;
         assert_eq!(

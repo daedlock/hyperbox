@@ -381,6 +381,13 @@ void HtmlContainer::load_image(const char* src, const char* baseurl, bool)
     if (fetchImage) fetchImage(url);
 }
 
+// A phone that was held upright saves its photo on its side, with a note that says how to turn it.
+// Qt gives and takes the sizes of the file, before the turn.
+static bool liesOnSide(const QImageReader& reader)
+{
+    return reader.transformation().testFlag(QImageIOHandler::TransformationRotate90);
+}
+
 QSize HtmlContainer::imageSize(const QString& key)
 {
     const auto known = sizes.constFind(key);
@@ -389,7 +396,9 @@ QSize HtmlContainer::imageSize(const QString& key)
     if (bytes == sources.constEnd()) return {};
     QBuffer header;
     header.setData(*bytes);
-    QSize size = QImageReader(&header).size();
+    QImageReader reader(&header);
+    QSize size = reader.size();
+    if (liesOnSide(reader)) size.transpose();
     if (!size.isValid()) {
         // A format that gives no size before it decodes.
         QBuffer whole;
@@ -423,7 +432,8 @@ void HtmlContainer::decodeDrawn(qreal scale, const QHash<QString, QImage>& decod
         QBuffer buffer;
         buffer.setData(sources.value(it.key()));
         QImageReader reader(&buffer);
-        if (factor < 1) reader.setScaledSize(target);
+        reader.setAutoTransform(true);
+        if (factor < 1) reader.setScaledSize(liesOnSide(reader) ? target.transposed() : target);
         QImage image = reader.read();
         if (image.isNull()) continue;
         // A palette PNG with transparency or a grayscale one draws with its alpha, as the rest.

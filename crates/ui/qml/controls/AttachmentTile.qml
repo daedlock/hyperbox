@@ -385,6 +385,8 @@ T.Control {
             readonly property bool ready: status === Image.Ready
             asynchronous: true
             fillMode: Image.PreserveAspectCrop
+            // Upright, as the cached thumbnail is.
+            autoTransform: true
             source: String(root.thumbnailSource) !== "" ? root.thumbnailSource : root.source
             sourceSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(height * Screen.devicePixelRatio))
             opacity: ready ? 1 : 0

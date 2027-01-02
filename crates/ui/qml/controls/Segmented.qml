@@ -24,7 +24,8 @@ T.Control {
     property string forceState: ""
     property var forceValue
 
-    // The user picked an option (click, Space, or an arrow key). `value` is already set.
+    // The user picked an option (click, Space, or an arrow key). The owner sets `value` from its
+    // data: a write here would end its binding, and the control would not follow it any more.
     signal activated(var value)
 
     readonly property var items: options.map(o => typeof o === "string" ? { value: o, label: o } : o)
@@ -57,13 +58,7 @@ T.Control {
         if (reason === Qt.TabFocusReason) buttons.itemAt(next).forceActiveFocus(reason)
         // A thumb that was not shown appears in place; it does not slide in.
         thumb.slides = thumb.width > 0
-        // Manual: the owner sets `value` from its data (the answer the engine kept).
-        if (manual) {
-            activated(items[next].value)
-            return
-        }
-        value = items[next].value
-        activated(value)
+        activated(items[next].value)
     }
 
     onValueChanged: if (thumb.width > 0) thumb.slides = true

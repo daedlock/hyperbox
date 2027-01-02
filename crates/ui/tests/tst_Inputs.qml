@@ -34,6 +34,7 @@ Item {
     property int escapesPassedOn: 0
     property int searchCleared: 0
     property var activatedValues: []
+    property string theme: "dark"
 
     // In the middle of the window: a popup near a window edge is kept 8 px inside it.
     Column {
@@ -48,8 +49,8 @@ Item {
             id: seg
             label: "Theme"
             options: ["System", { value: "dark", label: "Dark" }, "Light"]
-            value: "dark"
-            onActivated: v => root.activatedValues.push(v)
+            value: root.theme
+            onActivated: v => { root.activatedValues.push(v); root.theme = v }
         }
         TextField {
             id: tf

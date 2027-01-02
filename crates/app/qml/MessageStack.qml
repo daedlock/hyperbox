@@ -123,8 +123,9 @@ ColumnLayout {
     }
     Connections {
         target: root.replyEditor.editor
-        function onCursorRectangleChanged() { Qt.callLater(root.showCaret) }
+        function onCursorRectangleChanged() { caretTurn.restart() }
     }
+    Timer { id: caretTurn; interval: 0; onTriggered: root.showCaret() }
     // Forward needs the body and its files (old-mail.md Part 2): offline without the body, it
     // waits for the network. The reason, or "" when Forward works.
     function forwardBlocked(id) {
@@ -238,10 +239,15 @@ ColumnLayout {
         revealFollow.restart()
     }
     Timer { id: revealFollow; interval: 800 }
+    // A turn later, once the box is in its card. Timers, not `Qt.callLater`: they go with a thread
+    // that closes in the same turn.
+    function followSoon() { followTurn.restart() }
+    Timer { id: followTurn; interval: 0; onTriggered: root.followReply() }
+    Timer { id: revealTurn; interval: 0; onTriggered: root.revealReply() }
     Connections {
         target: root.flickable
         enabled: revealFollow.running
-        function onContentHeightChanged() { Qt.callLater(root.revealReply) }
+        function onContentHeightChanged() { revealTurn.restart() }
         function onMovementStarted() { revealFollow.stop() }
     }
     NumberAnimation {
@@ -641,7 +647,7 @@ ColumnLayout {
         }
         relays = new Set([...names].filter(([email, from]) => email && from.size > 1).map(([email]) => email))
         byId = map
-        Qt.callLater(messageAttachments.lookupFiles)
+        messageAttachments.lookupTurn.restart()
         rebuild()
     }
     // reading.md R11: a long thread folds its read middle into ThreadFold rows. The plan
@@ -984,7 +990,7 @@ ColumnLayout {
             replyFocus: replying && root.replyFocus
             reply: collapsed ? null : replying ? root.replyEditor
                 : root.replyLine?.message === messageId ? root.draftLine : null
-            onReplyChanged: if (reply === root.replyEditor) Qt.callLater(root.followReply)
+            onReplyChanged: if (reply === root.replyEditor) root.followSoon()
             onExpandClicked: {
                 messageBodies.priorityMessage = messageId
                 root.expandClicked(messageId)

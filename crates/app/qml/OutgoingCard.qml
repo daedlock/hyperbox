@@ -205,7 +205,7 @@ Item {
         replyFocus: replying && root.stack.replyFocus
         reply: collapsed ? null : replying ? root.stack.replyEditor
             : root.stack.replyLine?.message === root.target || root.stack.replyLine?.message === root.messageId ? root.stack.draftLine : null
-        onReplyChanged: if (reply === root.stack.replyEditor) Qt.callLater(root.stack.followReply)
+        onReplyChanged: if (reply === root.stack.replyEditor) root.stack.followSoon()
 
         onExpandClicked: root.collapsedHere = false
         onCollapseClicked: {

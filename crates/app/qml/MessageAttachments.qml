@@ -46,6 +46,8 @@ QtObject {
     // The files of each Message shown that are on this computer already, with their thumbnails
     // (after a restart, or downloaded in the background), once per Message.
     property var looked: ({})
+    // Not `Qt.callLater`: it goes with a thread that closes in the same turn.
+    readonly property Timer lookupTurn: Timer { interval: 0; onTriggered: root.lookupFiles() }
     function lookupFiles() {
         for (const m of messages) lookupMessage(m)
     }

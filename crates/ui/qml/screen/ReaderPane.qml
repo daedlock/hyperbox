@@ -151,6 +151,8 @@ ColumnLayout {
         boundsFix = 0
     }
     function endBoundsFix() { boundsFix = 0 }
+    // A turn later. Not `Qt.callLater`: it goes with a pane that closes in the same turn.
+    Timer { id: boundsTurn; interval: 0; onTriggered: root.endBoundsFix() }
     // Content that takes the place of a loading state the person saw comes in over duration-base
     // (Skeleton: "the host crossfades real content in").
     function fadeIn() { contentFade.restart() }
@@ -342,7 +344,7 @@ ColumnLayout {
                 }
                 if (!root.held || scroll.contentY === y) return
                 root.boundsFix += scroll.contentY - y
-                Qt.callLater(root.endBoundsFix)
+                boundsTurn.restart()
             }
             topPadding: 4
             leftPadding: root.columnPad

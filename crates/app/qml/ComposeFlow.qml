@@ -194,16 +194,18 @@ Item {
     // `saved`: when it was saved (Unix seconds), 0 before its first save.
     readonly property var replyLine: replying ? null
         : closedReply && inThread(closedReply.message)
-            ? { message: closedReply.message, mode: closedReply.kind, text: closedReply.text,
+            ? { draftId: closedReply.draftId, message: closedReply.message, mode: closedReply.kind, text: closedReply.text,
                 to: closedReply.recipients.filter(r => r.field !== "bcc").map(r => r.name),
                 saved: savedDraft(closedReply.draftId)?.updated ?? 0 }
-        : storedReply ? { message: storedReply.message, mode: storedReply.kind, text: storedReply.snippet, to: storedReply.to,
+        : storedReply ? { draftId: storedReply.id, message: storedReply.message, mode: storedReply.kind, text: storedReply.snippet, to: storedReply.to,
                           saved: storedReply.updated }
         : null
-    // The local drafts that this thread shows as their own line or box (or a window holds): a
-    // server copy of one of them is not shown again as a card (artboard ThreadDraft).
+    // The local drafts that this thread shows as their own line or box (or a window or a send
+    // holds): a server copy of one of them is not shown again as a card (artboard ThreadDraft).
+    // The thread has one line, so another draft of it keeps its card.
     readonly property var shownDraftKeys: {
-        const keys = drafts.filter(d => d.kind !== "new" && inThread(d.message)).map(d => String(d.id))
+        const keys = sends.records.map(r => String(r.draftId))
+        if (replyLine) keys.push(String(replyLine.draftId))
         for (const state of [replyState, sheetState, closedReply].concat(windows.map(w => w.state)))
             if (state?.draftId) keys.push(String(state.draftId))
         return keys

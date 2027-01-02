@@ -55,6 +55,9 @@ T.Popup {
     readonly property bool shownRunsCode: nested ? nested.runsCode : runsCode
     readonly property string shownPhase: !nested ? phase : nested.damaged ? "cannotRead"
         : nested.kind === "program" ? "blocked" : nested.kind === "other" ? "unsupported" : "ready"
+    // Pictures that Qt reads only with a plugin that this computer may not have: one that does not
+    // show is not damaged.
+    readonly property bool needsReader: ["HEIC", "AVIF", "TIFF"].includes(shownFormat)
     // Text and attached messages, read off the GUI thread by the owner: urlKey -> { text, cut } and
     // urlKey -> mail view. `textNeeded` and `mailNeeded` ask for them.
     property var texts: ({})
@@ -737,7 +740,7 @@ T.Popup {
                 visible: phase !== ""
                 phase: !viewerLoader.item ? ""
                     : viewerLoader.item.needsPassword ? "password"
-                    : viewerLoader.item.failed ? "cannotRead"
+                    : viewerLoader.item.failed ? (root.needsReader ? "unsupported" : "cannotRead")
                     : viewerLoader.item.noPlayer ? "noPlayer"
                     : viewerLoader.item.tooLarge ? "imageTooLarge" : ""
                 kind: root.shownKind
@@ -746,6 +749,7 @@ T.Popup {
                 onPasswordEntered: text => viewerLoader.item.password = text
                 onSaveRequested: root.saveRequested()
                 onOpenInAppRequested: root.openInAppRequested()
+                onOpenWithRequested: root.openWithRequested()
             }
         }
     }

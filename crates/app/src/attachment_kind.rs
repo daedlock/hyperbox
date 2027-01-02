@@ -191,7 +191,39 @@ fn le32(b: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?))
 }
 
-/// The format and pixel size of a PNG, JPEG, GIF, WebP or BMP, from its header only.
+/// The size of the picture in a HEIC or AVIF: the largest of its `ispe` properties, as the tiles
+/// of a photo have one of their own.
+fn heif_size(b: &[u8]) -> Option<(u32, u32)> {
+    let sizes = b
+        .windows(4)
+        .enumerate()
+        .filter(|(_, name)| *name == b"ispe");
+    // After the name: the version and flags, then the width and the height.
+    let sizes = sizes.filter_map(|(at, _)| Some((be32(b, at + 8)?, be32(b, at + 12)?)));
+    sizes.max_by_key(|(width, height)| u64::from(*width) * u64::from(*height))
+}
+
+/// The size of the first picture in a TIFF, from its directory.
+fn tiff_size(b: &[u8]) -> Option<(u32, u32)> {
+    let little = b.starts_with(b"II");
+    let short = |at| if little { le16(b, at) } else { be16(b, at) };
+    let long = |at| if little { le32(b, at) } else { be32(b, at) };
+    let directory = long(4)? as usize;
+    let value = |tag| {
+        let mut entries = (0..short(directory)? as usize).map(|n| directory + 2 + 12 * n);
+        let entry = entries.find(|at| short(*at) == Some(tag))?;
+        // A number of 16 bits (type 3) or of 32.
+        if short(entry + 2)? == 3 {
+            short(entry + 8)
+        } else {
+            long(entry + 8)
+        }
+    };
+    Some((value(256)?, value(257)?))
+}
+
+/// The format and pixel size of a PNG, JPEG, GIF, WebP, BMP, HEIC, AVIF or TIFF, from its header
+/// only.
 pub fn image_size(b: &[u8]) -> Option<(&'static str, u32, u32)> {
     if b.starts_with(b"\x89PNG\r\n\x1a\n") {
         return Some(("PNG", be32(b, 16)?, be32(b, 20)?));
@@ -213,6 +245,20 @@ pub fn image_size(b: &[u8]) -> Option<(&'static str, u32, u32)> {
             b"VP8X" => Some(("WebP", le24(b, 24)? + 1, le24(b, 27)? + 1)),
             _ => None,
         };
+    }
+    if b.get(4..8) == Some(b"ftyp") {
+        let format = match b.get(8..12)? {
+            b"avif" | b"avis" => "AVIF",
+            b"heic" | b"heix" | b"heim" | b"heis" | b"hevc" | b"hevx" | b"mif1" | b"msf1" => "HEIC",
+            _ => return None,
+        };
+        // The properties are before the picture itself.
+        let (width, height) = heif_size(&b[..b.len().min(1024 * 1024)])?;
+        return Some((format, width, height));
+    }
+    if b.starts_with(b"II*\0") || b.starts_with(b"MM\0*") {
+        let (width, height) = tiff_size(b)?;
+        return Some(("TIFF", width, height));
     }
     if b.starts_with(b"\xff\xd8") {
         // Walk the segments to the first start-of-frame marker.
@@ -312,6 +358,44 @@ mod tests {
         }
         assert_eq!(image_size(b"\xff\xd8\x00\x00\x00\x00"), None);
         assert_eq!(image_size(b"RIFF\0\0\0\0WEBPVP8X"), None);
+    }
+
+    #[test]
+    fn a_heic_an_avif_and_a_tiff_are_no_damaged_files() {
+        let heic = include_bytes!("../tests/fixtures/pictures/corners.heic").as_slice();
+        let avif = include_bytes!("../tests/fixtures/pictures/corners.avif").as_slice();
+        // The size as numbers of 16 bits, and below in the other order of bytes and of 32 bits.
+        let tiff = b"II*\0\x08\0\0\0\x02\0\
+            \x00\x01\x03\0\x01\0\0\0\xf0\0\0\0\
+            \x01\x01\x03\0\x01\0\0\0\xa0\0\0\0";
+        for (name, bytes, format) in [
+            ("IMG_0413.HEIC", heic, "HEIC"),
+            ("photo.avif", avif, "AVIF"),
+            ("scan.tiff", tiff.as_slice(), "TIFF"),
+        ] {
+            let info = inspect(name, "", bytes);
+            assert_eq!(
+                (info.kind, info.damaged, info.format.as_str()),
+                (Kind::Image, false, format)
+            );
+            assert_eq!((info.width, info.height), (240, 160), "{name}");
+            // Cut or broken headers never panic.
+            for n in 0..bytes.len().min(600) {
+                let _ = image_size(&bytes[..n]);
+                let mut broken = bytes.to_vec();
+                broken[n] ^= 0xff;
+                let _ = image_size(&broken);
+            }
+        }
+        let mut tiff = b"MM\0*\0\0\0\x08\0\x02".to_vec();
+        for (tag, size) in [(256u16, 4032u32), (257, 3024)] {
+            tiff.extend(tag.to_be_bytes());
+            tiff.extend([0, 4, 0, 0, 0, 1]);
+            tiff.extend(size.to_be_bytes());
+        }
+        assert_eq!(image_size(&tiff), Some(("TIFF", 4032, 3024)));
+        // A video has the same first box.
+        assert!(inspect("clip.heic", "", b"\0\0\0\x18ftypmp42\0\0\0\0").damaged);
     }
 
     #[test]

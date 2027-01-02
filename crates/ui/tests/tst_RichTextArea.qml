@@ -221,6 +221,16 @@ Item {
                   check(test.html() === html, "the same HTML: " + test.html())
                   check(!area.canUndo, "a load is not an undo step")
               } },
+            { what: "a list that starts at 3 keeps its number", then: () => {
+                  const html = "<ol style=\"-qt-list-indent:1;list-style-type:decimal\"><li>one</li></ol><p>so</p>"
+                      + "<ol start=\"3\" style=\"-qt-list-indent:1;list-style-type:decimal\"><li>three</li></ol>"
+                  area.load(html, "")
+                  check(test.html() === html, "the number is there: " + test.html())
+                  area.cursorPosition = area.length
+                  key(Qt.Key_Return)
+                  type("x")
+                  check(test.html() === html.replace("three</li>", "three</li><li>x</li>"), "the next item is of the same list: " + test.html())
+              } },
             { what: "plain text mode has no formats", then: () => {
                   area.plainText = true
                   area.load("<p><b>x</b></p>", "plain")

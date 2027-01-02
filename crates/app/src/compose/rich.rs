@@ -11,6 +11,8 @@
 
 /// Lists, quotes and indents deeper than this read as this deep.
 const MAX_LEVEL: u8 = 8;
+/// The highest number that a list can start at.
+const MAX_START: u32 = 9999;
 /// Open elements that are kept; a deeper element reads as part of the deepest kept one.
 const MAX_DEPTH: usize = 512;
 /// Pixels per indent level and per list level, as the editor shows them.
@@ -79,11 +81,12 @@ enum Inline {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Para,
-    /// A list item at `level` (1 is the outer list). `restart`: the first item of a new list.
+    /// A list item at `level` (1 is the outer list). `restart`: the first item of a new list,
+    /// and the number that it has.
     Item {
         ordered: bool,
         level: u8,
-        restart: bool,
+        restart: Option<u32>,
     },
 }
 
@@ -359,7 +362,7 @@ impl Rich {
                     let level = usize::from(level);
                     close_lists(&mut out, &mut lists, level);
                     if lists.len() == level
-                        && (restart || lists.last().is_some_and(|(o, _)| *o != ordered))
+                        && (restart.is_some() || lists.last().is_some_and(|(o, _)| *o != ordered))
                     {
                         close_lists(&mut out, &mut lists, level - 1);
                     }
@@ -374,6 +377,9 @@ impl Rich {
                         }
                         let kind = if depth == level { ordered } else { false };
                         out.push_str(if kind { "<ol" } else { "<ul" });
+                        if let Some(start) = restart.filter(|&n| kind && depth == level && n > 1) {
+                            out.push_str(&format!(" start=\"{start}\""));
+                        }
                         let style = list_style(kind, depth);
                         match dialect {
                             Dialect::Mail => out.push_str(&format!(
@@ -486,7 +492,7 @@ impl Numbers {
         self.levels.clear();
     }
 
-    fn next(&mut self, ordered: bool, level: u8, restart: bool, quote: u8) -> u32 {
+    fn next(&mut self, ordered: bool, level: u8, restart: Option<u32>, quote: u8) -> u32 {
         if quote != self.quote {
             self.levels.clear();
             self.quote = quote;
@@ -497,8 +503,8 @@ impl Numbers {
             self.levels.push((ordered, 0));
         }
         let last = &mut self.levels[level - 1];
-        if restart || last.0 != ordered {
-            *last = (ordered, 0);
+        if restart.is_some() || last.0 != ordered {
+            *last = (ordered, restart.map_or(0, |start| start.saturating_sub(1)));
         }
         last.1 += 1;
         last.1
@@ -1022,7 +1028,7 @@ struct Reader<'a> {
     /// A `li` opened and its first block is not made yet: (ordered, level).
     item: Option<(bool, u8)>,
     /// A list opened at this level: its next item starts it.
-    restart: [bool; MAX_LEVEL as usize + 1],
+    restart: [Option<u32>; MAX_LEVEL as usize + 1],
     base: Style,
 }
 
@@ -1131,7 +1137,9 @@ impl Reader<'_> {
             apply_css(&mut style, css, &name);
         }
         if let ("ol" | "ul", Some((_, level))) = (name.as_str(), style.list) {
-            self.restart[usize::from(level)] = true;
+            let start = attr("start").and_then(|n| n.trim().parse().ok());
+            let start = start.filter(|n| name == "ol" && (1..=MAX_START).contains(n));
+            self.restart[usize::from(level)] = Some(start.unwrap_or(1));
         }
         let block = BLOCKS.contains(&name.as_str()) && !style.hidden;
         if block {
@@ -1255,7 +1263,7 @@ impl Reader<'_> {
                     let level = level.clamp(1, MAX_LEVEL);
                     let restart = std::mem::take(&mut self.restart[usize::from(level)]);
                     for deeper in &mut self.restart[usize::from(level) + 1..] {
-                        *deeper = true;
+                        *deeper = Some(1);
                     }
                     Kind::Item {
                         ordered,
@@ -1485,6 +1493,30 @@ mod tests {
             text(html),
             "1. one\n  a. a\n  b. b\n    - dot\n2. two\nafter\n- x"
         );
+    }
+
+    /// Outlook goes on with the numbers after a line between two items: a list of its own that
+    /// starts at 3.
+    #[test]
+    fn a_list_starts_at_its_own_number() {
+        let html = "<ol><li>One</li><li>Two</li></ol><p>So:</p><ol start=\"3\"><li>Three<ol start=\"2\">\
+            <li>b</li></ol></li><li>Four</li></ol><ol start=\"-1\"><li>a</li></ol><ol start=\"x\"><li>c</li></ol>\
+            <ul start=\"4\"><li>d</li></ul>";
+        assert_eq!(
+            text(html),
+            "1. One\n2. Two\nSo:\n3. Three\n  b. b\n4. Four\n1. a\n1. c\n- d"
+        );
+        let editor = Rich::parse(html).editor_html();
+        assert!(
+            editor.contains(
+                "<ol start=\"3\" style=\"list-style-type:decimal\"><li>Three\
+                 <ol start=\"2\" style=\"list-style-type:lower-alpha\"><li>b</li></ol></li>"
+            ),
+            "{editor}"
+        );
+        assert_eq!(editor.matches("start=").count(), 2, "{editor}");
+        assert_eq!(Rich::parse(&editor).editor_html(), editor);
+        assert_eq!(mail(html).matches("<ol start=\"3\" ").count(), 1);
     }
 
     #[test]

@@ -918,7 +918,11 @@ void RichTextFormatter::normalize(QTextDocument *document) const
     }
     for (QTextList *list : lists) {
         const QTextListFormat format = list->format();
-        list->setFormat(listFormat(isOrdered(format.style()), std::clamp(format.indent(), 1, int(MaxLevel))));
+        const bool ordered = isOrdered(format.style());
+        QTextListFormat target = listFormat(ordered, std::clamp(format.indent(), 1, int(MaxLevel)));
+        if (ordered && format.start() > 1)
+            target.setStart(format.start());
+        list->setFormat(target);
     }
     std::sort(images.begin(), images.end(), [](auto a, auto b) { return a.first > b.first; });
     for (const auto &[at, length] : images) {
@@ -1312,8 +1316,10 @@ QString RichTextFormatter::html() const
                 close(lists.size() - 1);
             if (lists.isEmpty() || lists.last().list != list) {
                 const bool ordered = isOrdered(listFormat.style());
-                out += QStringLiteral("<%1 style=\"-qt-list-indent:%2;list-style-type:%3\">")
-                           .arg(ordered ? QLatin1String("ol") : QLatin1String("ul"))
+                out += ordered ? QLatin1String("<ol") : QLatin1String("<ul");
+                if (ordered && listFormat.start() > 1)
+                    out += QStringLiteral(" start=\"%1\"").arg(listFormat.start());
+                out += QStringLiteral(" style=\"-qt-list-indent:%1;list-style-type:%2\">")
                            .arg(level)
                            .arg(QLatin1String(cssStyle(listFormat.style())));
                 lists.append({list, level, ordered, false});

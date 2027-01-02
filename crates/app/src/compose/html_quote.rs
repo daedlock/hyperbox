@@ -123,9 +123,11 @@ fn without_positions(css: &str) -> String {
 
 /// A second lock, in plain text: a removed tag, an event handler or a script URL still in the
 /// output outside comments. A browser can parse markup that the rewriter read as text (a
-/// `<style>` inside MathML is not raw text), so such a page is quoted as text instead.
+/// `<style>` inside MathML is not raw text), so such a page is quoted as text instead. Words
+/// between the tags ("Transcript:", "one = 1") are the mail's own text and never count.
 fn looks_active(html: &str) -> bool {
-    let mut lower = html.to_ascii_lowercase();
+    let whole = html.to_ascii_lowercase();
+    let mut lower = whole.clone();
     while let Some(start) = lower.find("<!--") {
         let end = lower[start + 4..]
             .find("-->")
@@ -144,9 +146,48 @@ fn looks_active(html: &str) -> bool {
                     .is_none_or(|c| c.is_ascii_whitespace() || c == '/' || c == '>')
             })
         });
-    let handler = lower.match_indices("on").any(|(at, _)| {
-        let before = lower[..at].chars().next_back();
-        let rest = &lower[at + 2..];
+    // Most mail stops at the first of these; only a mail with such words has its tags read.
+    tag || (runs_code(&lower) && code_in_a_tag(&whole))
+}
+
+/// Whether [`runs_code`] holds inside a tag of `html`, which is in lower case.
+fn code_in_a_tag(html: &str) -> bool {
+    // A `<` in a quoted value starts a tag again: a hostile page could make this read its whole
+    // length at each one. No real mail comes near this, and one that does is quoted as text.
+    let mut budget = html.len().saturating_mul(4).saturating_add(64 * 1024);
+    html.match_indices('<').any(|(at, _)| {
+        let rest = &html[at + 1..];
+        if !rest.starts_with(|c: char| c.is_ascii_alphabetic()) {
+            return false;
+        }
+        let inside = &rest[..tag_len(rest)];
+        budget = budget.saturating_sub(inside.len());
+        budget == 0 || runs_code(inside)
+    })
+}
+
+/// How far the tag at the start of `text` goes: to its `>` outside quoted values.
+fn tag_len(text: &str) -> usize {
+    let mut quote = None;
+    let mut value = false;
+    for (at, c) in text.char_indices() {
+        match (quote, c) {
+            (Some(q), _) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, '>') => return at,
+            (None, '=') => value = true,
+            (None, '"' | '\'') if value => (quote, value) = (Some(c), false),
+            (None, _) => value &= c.is_ascii_whitespace(),
+        }
+    }
+    text.len()
+}
+
+/// An event handler or a script URL, in lower case.
+fn runs_code(text: &str) -> bool {
+    let handler = text.match_indices("on").any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let rest = &text[at + 2..];
         let name = rest.len()
             - rest
                 .trim_start_matches(|c: char| c.is_ascii_alphabetic())
@@ -155,7 +196,7 @@ fn looks_active(html: &str) -> bool {
             && name > 0
             && rest[name..].trim_start().starts_with('=')
     });
-    tag || handler || lower.contains("script:")
+    handler || text.contains("script:")
 }
 
 /// Removes what runs code from one element: the element itself, event handlers, and URLs with a
@@ -299,6 +340,49 @@ mod tests {
         ] {
             assert!(!out.contains(gone), "{gone} goes: {out}");
         }
+    }
+
+    /// Words that look like code are words: the quote keeps the mail's layout and pictures.
+    #[test]
+    fn words_that_look_like_code_keep_the_layout() {
+        for words in [
+            "Transcript: see below",
+            "Postscript: one = 1, only = 2",
+            "set on = true, \"on\" = 'on'",
+            "a < b and onload=1",
+            "&lt;script&gt; is a tag",
+        ] {
+            let html =
+                format!("<table><tr><td>{words}<img src=\"cid:a@example.com\"></td></tr></table>");
+            let out = body_content(&html).unwrap_or_else(|| panic!("{words} is quoted as text"));
+            assert!(
+                out.contains("cid:a@example.com") && out.starts_with("<table>"),
+                "{out}"
+            );
+        }
+    }
+
+    /// The second lock still sees code in a tag, past a `>` in a quoted value too.
+    #[test]
+    fn code_in_a_tag_is_still_active() {
+        for html in [
+            "<img src=x onerror=x()>",
+            "<img title=\"a>b\" onerror=x()>",
+            "<img alt = '>'\nonerror = x()>",
+            "<a/href=javascript:x()>a</a>",
+            "<script>x()</script>",
+            "<p style=\"background:url(javascript:x())\">a</p>",
+        ] {
+            assert!(looks_active(html), "{html}");
+        }
+    }
+
+    #[test]
+    fn many_open_quotes_end_soon() {
+        let hostile = "<a x=\"".repeat(200_000) + " onload=";
+        let start = std::time::Instant::now();
+        assert!(looks_active(&hostile));
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
     }
 
     #[test]

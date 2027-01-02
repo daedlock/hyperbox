@@ -60,6 +60,14 @@ QtObject {
         return locale.toString(date, format)
     }
 
+    // The first name in `name`, also from "Haddad, Lina", as Outlook writes it. A comma also stands
+    // before "Inc." or "PhD": then it is the first word. `view::first_name_in` has the same rule.
+    function firstName(name) {
+        const parts = String(name ?? "").split(",").map(p => p.trim())
+        const behind = parts.length === 2 && !/^(inc|llc|ltd|gmbh|corp|co|plc|bv|nv|phd|md|mba|esq|jr|sr)$/i.test(parts[1].replace(/\./g, ""))
+        return ((behind && parts[1]) || parts.find(p => p !== "") || "").split(/\s+/)[0]
+    }
+
     // A link as a tooltip shows it: in full up to 90 characters; longer ones (tracking links)
     // keep their first and last 40, with "…" between (as Geary).
     function link(url) {

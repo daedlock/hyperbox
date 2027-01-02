@@ -38,6 +38,11 @@ Item {
             const got = Format.mailTime(seconds, now)
             check(got === want, what + ": want " + want + ", got " + got)
         }
+        const people = [["Lina Haddad", "Lina"], ["Haddad, Lina", "Lina"], ["van den Berg, Lina Maria", "Lina"], ["Haddad,Lina", "Lina"],
+                        ["Haddad,", "Haddad"], ["Lina Haddad, PhD", "Lina"], ["Lina Haddad, PhD, MBA", "Lina"], ["Acme, Inc.", "Acme"],
+                        ["Acme Foods, B.V.", "Acme"], ["", ""], [undefined, ""]]
+        for (const [name, want] of people)
+            check(Format.firstName(name) === want, "the first name of " + name + ": " + Format.firstName(name))
         // Send later's times: short for rows and menus, words for a sentence.
         const sends = [
             [at(2026, 11, 10, 15, 0), true, "15:00", "today: the time"],

@@ -161,7 +161,7 @@ T.Control {
                 Layout.maximumWidth: implicitWidth
                 enabled: root.email !== ""
                 icon.name: root.unknown ? "shield-off" : "search"
-                text: root.unknown ? qsTr("Block sender") : qsTr("All mail from %1").arg(root.name.split(" ")[0])
+                text: root.unknown ? qsTr("Block sender") : qsTr("All mail from %1").arg(Format.firstName(root.name))
                 onClicked: root.unknown ? root.blockClicked() : root.allMailClicked()
             }
             Item { Layout.fillWidth: true }

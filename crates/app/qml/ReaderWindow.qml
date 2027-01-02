@@ -177,7 +177,7 @@ Window {
                         const m = answered
                         const to = m?.to?.[0]
                         const who = !m ? "" : m.from !== "You" ? m.from : to ? (to.name || to.email.split("@")[0]) : ""
-                        return who.split(" ")[0]
+                        return Format.firstName(who)
                     }
                     canReplyAll: answered?.can_reply_all === true
                     replyAllFirst: win.shell.defaultReplyAll

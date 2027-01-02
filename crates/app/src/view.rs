@@ -385,8 +385,23 @@ fn is_own(address: &Address, account: &Account) -> bool {
 }
 
 fn first_name(address: &Address) -> String {
-    let name = display_name(address);
-    name.split_whitespace().next().unwrap_or(&name).to_string()
+    first_name_in(&display_name(address)).to_string()
+}
+
+/// The first name in `name`, also from "Haddad, Lina", as Outlook writes it. A comma also stands
+/// before "Inc." or "PhD": then it is the first word. `Format.firstName` has the same rule.
+pub fn first_name_in(name: &str) -> &str {
+    const NO_NAME: &str = "inc llc ltd gmbh corp co plc bv nv phd md mba esq jr sr";
+    let behind = name.split_once(',').map(|(_, rest)| rest.trim());
+    let behind = behind.filter(|rest| {
+        let word = rest.replace('.', "").to_lowercase();
+        !rest.contains(',') && !NO_NAME.split(' ').any(|known| known == word)
+    });
+    fn first(part: &str) -> Option<&str> {
+        part.split(|c: char| c == ',' || c.is_whitespace())
+            .find(|word| !word.is_empty())
+    }
+    behind.and_then(first).or(first(name)).unwrap_or(name)
 }
 
 fn local_part(email: &str) -> &str {
@@ -413,6 +428,26 @@ mod tests {
             name: name.map(Into::into),
             email: email.into(),
         }
+    }
+
+    #[test]
+    fn a_first_name_can_stand_behind_the_comma() {
+        for (name, want) in [
+            ("Lina Haddad", "Lina"),
+            ("Haddad, Lina", "Lina"),
+            ("van den Berg, Lina Maria", "Lina"),
+            ("Haddad,Lina", "Lina"),
+            ("Haddad,", "Haddad"),
+            ("Lina Haddad, PhD", "Lina"),
+            ("Lina Haddad, PhD, MBA", "Lina"),
+            ("Acme, Inc.", "Acme"),
+            ("Acme Foods, B.V.", "Acme"),
+            (",", ","),
+        ] {
+            let person = person(Some(name), "x@example.org");
+            assert_eq!(first_name(&person), want, "{name}");
+        }
+        assert_eq!(first_name(&person(None, "lina@example.org")), "lina");
     }
 
     fn message(from: Address, to: Vec<Address>, folders: Vec<FolderId>) -> MessageMeta {

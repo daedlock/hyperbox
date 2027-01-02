@@ -76,7 +76,7 @@ Item {
         return entries
     }
     function fromSender(name, address) {
-        return action("fromSender", qsTr("All mail from %1").arg(name?.split(" ")[0] || address), "search")
+        return action("fromSender", qsTr("All mail from %1").arg(Format.firstName(name) || address), "search")
     }
     function openWindow() { return action("openWindow", qsTr("Open in new window"), "external") }
     // Why Archive is off: the folder the person chose left the server, or the account has none.

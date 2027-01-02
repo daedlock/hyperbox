@@ -1241,7 +1241,7 @@ Item {
     function snippetValues(state) {
         const to = state.recipients.find(r => r.field === "to") ?? null
         const name = to && to.name && !to.name.includes("@") ? to.name.trim() : ""
-        return { first_name: name.split(/\s+/)[0] ?? "", name, email: to?.email ?? "",
+        return { first_name: Format.firstName(name), name, email: to?.email ?? "",
                  my_name: senderOf(state)?.name ?? "", date: new Date().toLocaleDateString(Qt.locale(), Locale.LongFormat) }
     }
     // Snippet `index` in composer `x` in place of its text from `from` to `to`; its subject too

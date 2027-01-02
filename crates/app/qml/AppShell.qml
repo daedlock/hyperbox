@@ -814,7 +814,7 @@ AppFrame {
         threadMessages: root.allMessages.map(m => m.id).concat(messageStack.outgoing.map(o => o.messageId))
         keyTarget: () => messageStack.keyTarget()
         selectionOf: (id, done) => messageStack.selectionIn(id, done)
-        senderName: id => (root.stackWith(id).messageOf(id)?.from ?? "").split(" ")[0]
+        senderName: id => Format.firstName(root.stackWith(id).messageOf(id)?.from)
         forwardedOf: id => root.stackWith(id).forwardedOf(id)
         forwardBlocked: id => root.stackWith(id).forwardBlocked(id)
         onReplyLeft: id => messageStack.focusReplyButton(id)
@@ -3125,7 +3125,7 @@ AppFrame {
                 if (!m) return ""
                 const to = m.to?.[0]
                 const who = m.from !== "You" ? m.from : to ? (to.name || to.email.split("@")[0]) : ""
-                return who.split(" ")[0]
+                return Format.firstName(who)
             }
             Layout.fillWidth: true
             Layout.topMargin: 6

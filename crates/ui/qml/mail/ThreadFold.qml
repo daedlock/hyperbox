@@ -46,10 +46,9 @@ Item {
     // What it says at its end (ReaderPane.places).
     function trails() { return [{ item: what, x: what.mapToItem(root, 0, 0).x, y: 0, height }] }
 
-    function firstName(name) { return String(name).split(" ")[0] }
     // "Omar and Sara"; "Omar, Sara and Dana"; "Omar, Sara and 4 others".
     function names(list, short) {
-        const n = list.map(s => short ? firstName(s) : s)
+        const n = list.map(s => short ? Format.firstName(s) : s)
         if (n.length < 3) return n.join(qsTr(" and "))
         if (n.length === 3) return qsTr("%1, %2 and %3").arg(n[0]).arg(n[1]).arg(n[2])
         return qsTr("%1, %2 and %3\u00a0others").arg(n[0]).arg(n[1]).arg(n.length - 2)

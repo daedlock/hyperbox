@@ -251,7 +251,7 @@ FocusScope {
                     checks: root.info?.checks ?? null
                     provider: root.head?.provider ?? ""
                     address: root.head?.address ?? ""
-                    sender: (root.info?.checks.fromName ?? "").split(" ")[0]
+                    sender: Format.firstName(root.info?.checks.fromName)
                     onHeadersRequested: root.showInSource(0)
                 }
             }

@@ -78,7 +78,10 @@ fn invited(item: &CalendarItem) -> Vec<&Guest> {
 /// "Omar and Dalia", "Omar, Dalia and Sara"; more than three: "the 5 guests".
 fn first_names(guests: &[&Guest]) -> String {
     let names: Vec<&str> = (guests.iter())
-        .map(|g| g.name.split_whitespace().next().unwrap_or(g.email.trim()))
+        .map(|g| match g.name.trim() {
+            "" => g.email.trim(),
+            name => crate::view::first_name_in(name),
+        })
         .collect();
     match names.as_slice() {
         [] => String::new(),

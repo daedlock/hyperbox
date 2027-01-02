@@ -4,6 +4,8 @@ use std::borrow::Cow;
 
 use hyperbox_core::contract::model::MessageBody;
 
+use crate::entity::entity;
+
 /// At most this many characters (the contract's `MessageMeta::snippet`).
 const MAX_CHARS: usize = 200;
 
@@ -235,7 +237,9 @@ fn reference(s: &str) -> Option<(char, usize)> {
     }
 }
 
-/// The character of `name;` at the start of `s`, and the length with the `;`.
+/// The character of `name;` at the start of `s`, and the length with the `;`. A preview is one
+/// line of plain text: spaces of every width are spaces, curly quotes are straight, and a reference
+/// to no character (`&#0;`) is a control character, which goes.
 fn named(s: &str) -> Option<(char, usize)> {
     let len = s
         .bytes()
@@ -244,34 +248,16 @@ fn named(s: &str) -> Option<(char, usize)> {
     if len == 0 || s.as_bytes().get(len) != Some(&b';') {
         return None;
     }
-    entity(&s[..len]).map(|c| (c, len + 1))
-}
-
-fn entity(name: &str) -> Option<char> {
-    if let Some(number) = name.strip_prefix('#') {
-        let code = match number.strip_prefix(['x', 'X']) {
-            Some(hex) => u32::from_str_radix(hex, 16).ok()?,
-            None => number.parse().ok()?,
-        };
-        return char::from_u32(code);
-    }
-    Some(match name {
+    let c = match &s[..len] {
         "nbsp" | "ensp" | "emsp" | "thinsp" => ' ',
-        "amp" => '&',
-        "lt" => '<',
-        "gt" => '>',
-        "quot" => '"',
-        "apos" => '\'',
         "rsquo" | "lsquo" => '\'',
         "rdquo" | "ldquo" => '"',
-        "ndash" => '–',
-        "mdash" => '—',
-        "hellip" => '…',
-        "shy" => '\u{00AD}',
-        "zwnj" => '\u{200C}',
-        "zwj" => '\u{200D}',
-        _ => return None,
-    })
+        _ => match entity(&s[..=len])? {
+            '\u{fffd}' => '\0',
+            c => c,
+        },
+    };
+    Some((c, len + 1))
 }
 
 #[cfg(test)]
@@ -314,6 +300,16 @@ mod tests {
             "Don't miss it &amp; AT&T"
         );
         assert_eq!(decode_entities("&amp;lt;b&amp;gt; & &;"), "<b> & &;");
+    }
+
+    /// Old mail programs and newsletters write accents as names, and Windows-1252 as numbers.
+    #[test]
+    fn accents_and_old_windows_references_decode() {
+        assert_eq!(
+            html("<p>caf&eacute; don&#146;t &Uuml;ber</p>"),
+            "café don’t Über"
+        );
+        assert_eq!(text("caf&eacute; &euro;5"), "café €5");
     }
 
     #[test]

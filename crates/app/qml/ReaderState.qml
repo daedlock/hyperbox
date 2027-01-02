@@ -8,8 +8,10 @@ QtObject {
     readonly property int capacity: 32
     property var recent: []
     readonly property var current: recent.find(entry => entry.id === threadId) ?? null
-    // The message with your draft reply under it: it shows open in a long thread (R11).
+    // The message with your draft reply under it (R11). A collapsed message does not show its draft, so
+    // it opens when its thread opens, and when the draft comes later.
     property real draft: -1
+    onDraftChanged: setChoice("open", draft, true)
     // A visit lasts from the thread's first observe until another thread is observed. The fold
     // plan (FoldRule) runs once per visit and is then frozen: new mail never folds a message you
     // can see. The visit follows observe, not threadId: a cached thread is observed before the
@@ -39,7 +41,7 @@ QtObject {
         const open = {}, details = {}, folds = {}
         for (const message of messages) {
             const key = message.id
-            open[key] = folded.has(key) ? false : previous?.open[key] ?? planOpen.has(key)
+            open[key] = folded.has(key) ? false : (fresh && key === draft) || (previous?.open[key] ?? planOpen.has(key))
             if (previous?.details[key]) details[key] = true
             if (previous?.folds[key]) folds[key] = previous.folds[key]
         }

@@ -1345,7 +1345,12 @@ AppFrame {
                 list.currentIndex = inbox.rowOf(saved.thread)
                 list.listView.contentY = list.listView.originY + saved.offset
             }
-            if (!root.draftsView && !inbox.searching && root.pickFirst && list.currentIndex < 0 && inbox.threadCount > 0) list.currentIndex = 0
+            if (!root.draftsView && !inbox.searching && root.pickFirst) {
+                if (list.currentIndex < 0 && inbox.threadCount > 0) list.currentIndex = 0
+                // The list keeps its place when its rows change: another mailbox starts at its top,
+                // not where the last one was scrolled to.
+                list.listView.contentY = list.listView.originY - list.listView.topMargin
+            }
             root.pickFirst = false
             Qt.callLater(list.nearEnd)
         }

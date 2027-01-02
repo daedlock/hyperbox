@@ -1536,12 +1536,24 @@ AppFrame {
         if (compact && overlay.opened) {
             page = 0
             navigation.hasPage = true
+        } else if (paged && !readerPaged && focusInReader && paneOpen && currentThread >= 0 && !summaryWanted) {
+            // A reply in the pane stays on screen, or its letters are keys of the mail.
+            navigation.hasPage = true
+            page = 2
         } else if (paged && !navigation.hasPage) page = paneOpen && currentThread >= 0 && chosenThread === currentThread && !summaryWanted ? 2 : 1
         // The thread page of a window that was narrow stays on screen in the pane.
         else if (!paged && navigation.hasPage && page === 2) paneOpen = true
         else if (!compact && page === 0) page = lastMailPage
         if (compact) overlay.close()
         Qt.callLater(keepFocus)
+    }
+    // The pane had the focus last, not the list. An item that a change of class hides loses the
+    // focus before arrange() runs.
+    property bool focusInReader: false
+    readonly property Item focusItem: Window.activeFocusItem
+    onFocusItemChanged: {
+        if (inside(focusItem, pane)) focusInReader = true
+        else if (inside(focusItem, list)) focusInReader = false
     }
     // A change of class can hide the item with the focus: the page's own item takes it.
     function keepFocus() {

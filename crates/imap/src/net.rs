@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use flate2::{Compress, Compression, Decompress, FlushCompress, FlushDecompress, Status};
 use hyperbox_core::contract::{Blocked, Error, Result};
-use rustls::ClientConfig;
-use rustls::pki_types::ServerName;
+use rustls::pki_types::{CertificateDer, ServerName};
+use rustls::{ClientConfig, RootCertStore};
 use tokio::io::{
     AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, ReadBuf,
 };
@@ -31,16 +31,26 @@ const CHUNK: usize = 64 * 1024;
 /// The longest line the client reads; a server that sends more is broken or hostile.
 const MAX_LINE: usize = 64 * 1024 * 1024;
 
-/// The TLS client setup: Mozilla's root certificates by default.
-pub(crate) fn default_tls() -> Arc<ClientConfig> {
-    let roots = rustls::RootCertStore {
+/// Setup, reading and sending must trust the same authorities.
+pub(crate) fn default_roots() -> RootCertStore {
+    roots_with_native(rustls_native_certs::load_native_certs().certs)
+}
+
+fn roots_with_native(certs: Vec<CertificateDer<'static>>) -> RootCertStore {
+    let mut roots = RootCertStore {
         roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
     };
+    // A missing system store or a malformed entry must leave the other roots usable.
+    roots.add_parsable_certificates(certs);
+    roots
+}
+
+pub(crate) fn default_tls() -> Arc<ClientConfig> {
     let config =
         ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
             .with_safe_default_protocol_versions()
             .expect("ring supports the default TLS versions")
-            .with_root_certificates(roots)
+            .with_root_certificates(default_roots())
             .with_no_client_auth();
     Arc::new(config)
 }
@@ -468,4 +478,21 @@ impl Conn {
 
 fn offline(host: &str, cause: impl std::fmt::Display) -> Error {
     Error::Offline(format!("{host}: {cause}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_roots_supplement_mozilla_even_if_one_certificate_is_invalid() {
+        let local = hyperbox_conformance::tls::localhost();
+        let roots = roots_with_native(vec![CertificateDer::from(vec![0]), local.cert]);
+        assert!(roots.roots.contains(&local.roots.roots[0]));
+        assert!(
+            webpki_roots::TLS_SERVER_ROOTS
+                .iter()
+                .all(|root| roots.roots.contains(root))
+        );
+    }
 }

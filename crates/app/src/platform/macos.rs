@@ -139,7 +139,7 @@ impl Platform for MacOS {
         ffi::hyperbox_app_answer_quit();
     }
 
-    /// macOS malloc gives memory back by itself; under pressure every zone gives back all it can.
+    /// macOS malloc keeps some free memory for the next blocks; under pressure that goes too.
     fn relieve_heap(&self) {
         pressure::relieve_heap();
     }

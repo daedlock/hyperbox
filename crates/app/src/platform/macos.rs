@@ -72,6 +72,12 @@ impl Platform for MacOS {
         hyperbox_analytics::Install::Dmg
     }
 
+    /// A terminal gives its programs a `LANG`; Finder and the Dock do not.
+    fn locale(&self) -> Option<String> {
+        hyperbox_spell::dictionaries::system_locale()
+            .or_else(hyperbox_desktop::macos::language::preferred)
+    }
+
     fn mail_apps_platform(&self) -> Option<hyperbox_migrate::Platform> {
         Some(hyperbox_migrate::Platform::MacOs)
     }

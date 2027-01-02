@@ -1,7 +1,8 @@
 //! The Hunspell dictionaries Hyperbox can use: the ones installed on the system (`hunspell` and
-//! `myspell` folders in the XDG data folders) and a bundled en_US, so spell check works on a
-//! system with none. The bundled one is SCOWL's en_US 2020.12.07, as packaged by
-//! wooorm/dictionaries (`dictionary-en`); its license is `dictionaries/en_US/LICENSE`.
+//! `myspell` folders in the XDG data folders, and the `Spelling` folders of macOS) and a bundled
+//! en_US, so spell check works on a system with none. The bundled one is SCOWL's en_US 2020.12.07,
+//! as packaged by wooorm/dictionaries (`dictionary-en`); its license is
+//! `dictionaries/en_US/LICENSE`.
 
 use std::path::{Path, PathBuf};
 
@@ -35,12 +36,18 @@ pub fn bundled() -> Dictionary {
 /// The folders that hold system dictionaries, in the order they are searched.
 pub fn search_dirs() -> Vec<PathBuf> {
     let home = std::env::home_dir();
-    search_dirs_in(
+    let mut dirs = search_dirs_in(
         std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
-            .or_else(|| home.map(|h| h.join(".local/share"))),
+            .or_else(|| home.as_ref().map(|h| h.join(".local/share"))),
         std::env::var("XDG_DATA_DIRS").ok().as_deref(),
-    )
+    );
+    if cfg!(target_os = "macos") {
+        // Where macOS and its other apps look for Hunspell files that a person adds.
+        dirs.extend(home.map(|h| h.join("Library/Spelling")));
+        dirs.push("/Library/Spelling".into());
+    }
+    dirs
 }
 
 fn search_dirs_in(data_home: Option<PathBuf>, data_dirs: Option<&str>) -> Vec<PathBuf> {
@@ -253,6 +260,15 @@ mod tests {
             ]
         );
         assert!(search_dirs_in(None, None).contains(&PathBuf::from("/usr/local/share/hunspell")));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_search_has_the_spelling_folders_of_the_mac() {
+        let dirs = search_dirs();
+        let own = std::env::home_dir().unwrap().join("Library/Spelling");
+        assert!(dirs.contains(&own), "{dirs:?}");
+        assert!(dirs.contains(&PathBuf::from("/Library/Spelling")));
     }
 
     #[test]

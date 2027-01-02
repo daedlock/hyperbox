@@ -267,7 +267,7 @@ impl Worker {
         let codes: Vec<String> = self.installed.iter().map(|d| d.code.clone()).collect();
         let wanted = dictionaries::chosen_language(
             &self.choice,
-            dictionaries::system_locale().as_deref(),
+            crate::platform::current().locale().as_deref(),
             &codes,
         );
         if wanted.as_deref() != Some(self.language.as_str()) || self.checker.is_none() {

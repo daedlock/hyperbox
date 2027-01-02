@@ -5,6 +5,7 @@
 
 pub mod appearance;
 pub mod info;
+pub mod language;
 pub mod network;
 pub mod open;
 pub mod power;

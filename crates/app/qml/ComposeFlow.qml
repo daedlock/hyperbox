@@ -442,9 +442,18 @@ Item {
                 && showDraftThread && showDraftThread(state.account, state.thread)) {
             openingReply = state
             replyLoadDeadline.restart()
+            // The thread can be on show by now.
+            openingTurn.restart()
             return
         }
         restored(state)
+    }
+    // The reply opens a turn after its thread's messages: the reader has then planned which of them
+    // show open, and takes the one that the reply answers.
+    Timer {
+        id: openingTurn
+        interval: 0
+        onTriggered: if (flow.openingReply && flow.threadId === flow.openingReply.thread && flow.message >= 0) flow.finishOpeningReply()
     }
     function finishOpeningReply() {
         if (!openingReply) return
@@ -2260,7 +2269,7 @@ Item {
         if (replyState && !inThread(replyState.message)) closeReply(false)
         if (closedReply && !inThread(closedReply.message)) closedReply = null
     }
-    onMessageChanged: if (openingReply && threadId === openingReply.thread && message >= 0) finishOpeningReply()
+    onMessageChanged: if (openingReply) openingTurn.restart()
     // A hidden editor must not keep the focus: it would take the keys of the shortcuts.
     onReplyingChanged: if (!replying && replyEditor.editor.activeFocus) forceActiveFocus()
 

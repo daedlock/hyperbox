@@ -621,6 +621,8 @@ struct Loaded {
     generation: u64,
     limit: u32,
     draft_limit: u32,
+    /// The checked rows when the read started.
+    asked: Vec<ThreadId>,
     rows: Vec<Row>,
     total: Count,
     matches: Count,
@@ -646,6 +648,63 @@ fn window<T>(
         room = room.saturating_sub(1);
         fits
     });
+}
+
+/// Reads on after `threads`, the first page of `query`, until the page has each of the `checked`
+/// Threads that the view still holds. New mail on top pushes the last rows out of the page, and a
+/// Thread that leaves the rows loses its check. No row between is left out, because the next page
+/// starts after the last row.
+fn read_to_checked(
+    store: &dyn Store,
+    query: &Query,
+    threads: &mut Vec<ThreadRow>,
+    checked: &[ThreadId],
+    leaving: impl Fn(ThreadId) -> bool,
+) -> hyperbox_core::contract::Result<()> {
+    let mut got: HashSet<ThreadId> = threads.iter().map(|t| t.id).collect();
+    let outside: Vec<ThreadId> = (checked.iter().copied())
+        .filter(|id| !got.contains(id))
+        .collect();
+    if outside.is_empty() {
+        return Ok(());
+    }
+    let mut missing: HashSet<ThreadId> = store
+        .matching_thread_ids(query, &outside)?
+        .into_iter()
+        .collect();
+    // `window` keeps Threads that leave also from below the page.
+    let last = threads.iter().rfind(|t| !leaving(t.id));
+    let mut before = last.map(|t| (t.date, t.id));
+    let mut limit = PAGE;
+    while !missing.is_empty() {
+        let page = store.threads(query, Page { before, limit })?;
+        let Some(last) = page.last() else {
+            break;
+        };
+        before = Some((last.date, last.id));
+        limit = limit.saturating_mul(2);
+        for row in page {
+            if missing.is_empty() {
+                break;
+            }
+            missing.remove(&row.id);
+            if got.insert(row.id) {
+                threads.push(row);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether the answer `rows` has no row for a `checked` Thread that its read was not `asked` for.
+fn leaves_out_a_check(checked: &[ThreadId], asked: &[ThreadId], rows: &[Row]) -> bool {
+    if checked == asked {
+        return false;
+    }
+    let known: HashSet<ThreadId> = (asked.iter().copied())
+        .chain(rows.iter().map(|r| r.thread.id))
+        .collect();
+    checked.iter().any(|id| !known.contains(id))
 }
 
 impl Drop for ThreadListModelRust {
@@ -978,6 +1037,8 @@ impl qobject::ThreadListModel {
             } else {
                 Vec::new()
             };
+        let checked = self.checked_rows();
+        let asked = checked.clone();
         let sending = self.sending_ids();
         let number = self.started + 1;
         self.as_mut().rust_mut().started = number;
@@ -1029,6 +1090,10 @@ impl qobject::ThreadListModel {
                     let query = view.query(store)?;
                     let mut threads = store.threads(&query, page)?;
                     window(&mut threads, |t| t.id, limit, |id| leaving.has(id));
+                    // A fired reminder holds its Thread on top, wherever its own date is.
+                    let checked: Vec<ThreadId> =
+                        checked.into_iter().filter(|id| !pinned.contains_key(id)).collect();
+                    read_to_checked(store, &query, &mut threads, &checked, |id| leaving.has(id))?;
                     let matches = store.count(&query)?;
                     if !view.only.any() {
                         // The Threads of fired reminders are on top; one the store's Inbox
@@ -1083,6 +1148,7 @@ impl qobject::ThreadListModel {
                         generation,
                         limit,
                         draft_limit,
+                        asked,
                         rows,
                         total,
                         matches,
@@ -1127,6 +1193,7 @@ impl qobject::ThreadListModel {
             generation,
             limit,
             draft_limit,
+            asked,
             rows,
             total,
             matches,
@@ -1144,6 +1211,11 @@ impl qobject::ThreadListModel {
         }
         if self.local_ready && (limit as usize) < self.page_rows() {
             // A local page appended while this read was in flight.
+            self.reload();
+            return;
+        }
+        if leaves_out_a_check(&self.checked_rows(), &asked, &rows) {
+            // The person checked it while this read was in flight.
             self.reload();
             return;
         }
@@ -1171,6 +1243,14 @@ impl qobject::ThreadListModel {
         // The rows of this read are the store's: none came in for a send yet.
         rust.sending_extra.clear();
         self.apply(rows, total, more, number);
+    }
+
+    /// The checked rows that a reload must not lose. A selected folder does not need its rows.
+    fn checked_rows(&self) -> Vec<ThreadId> {
+        match self.whole {
+            Some(_) => Vec::new(),
+            None => self.selection.ids().to_vec(),
+        }
     }
 
     /// The loaded rows of the store's page: not the kept ones, nor the ones a send brought in.
@@ -2105,6 +2185,67 @@ mod tests {
         assert_eq!(page(&[], 3), [1, 2, 3]);
         assert_eq!(page(&[1, 2, 3], 3), [1, 2, 3, 4, 5, 6]);
         assert_eq!(page(&[2, 8], 3), [1, 2, 3, 4, 8]);
+    }
+
+    /// New mail pushed checked rows out of the page: the read goes on to the last of them and no
+    /// further, without a gap. A checked Thread that left the view does not come back.
+    #[test]
+    fn a_page_goes_on_to_the_last_checked_thread() {
+        use hyperbox_core::contract::model::FolderRole;
+        use hyperbox_core::contract::source::RemoteFolder;
+        let mut store = hyperbox_store::SqliteStore::in_memory().unwrap();
+        let account = crate::service::gmail_api_account("omar@example.org", "Work", 1);
+        let account = store.add_account(&account).unwrap();
+        let folders = [("INBOX", FolderRole::Inbox), ("TRASH", FolderRole::Trash)]
+            .map(|(remote, role)| RemoteFolder::new(remote, remote, Some(role)));
+        let folders = store.set_folders(account, &folders).unwrap();
+        for n in 0..300 {
+            let raw = format!("From: Lina <lina@example.com>\r\nSubject: {n}\r\n\r\nText.\r\n");
+            let id = format!("m{n}");
+            let (mut meta, body) =
+                hyperbox_mime::parse(raw.as_bytes(), account, &id, None).unwrap();
+            meta.date = 1_000_000 - n;
+            meta.folders = vec![folders[usize::from(n == 299)].id];
+            meta.provider_thread = Some(format!("t{n}"));
+            store.upsert_message(&meta, &body).unwrap();
+        }
+        let page = |query: &Query, limit| {
+            let before = None;
+            store.threads(query, Page { before, limit }).unwrap()
+        };
+        let ids = |rows: &[ThreadRow]| rows.iter().map(|t| t.id).collect::<Vec<_>>();
+        let inbox = Query::unified_inbox();
+        let all = ids(&page(&inbox, 1000));
+        let trashed = page(&Query::default(), 1000).pop().unwrap().id;
+        assert!(all.len() == 299 && !all.contains(&trashed));
+        let read = |checked: &[ThreadId], leaving: &[ThreadId]| {
+            let mut threads = page(&inbox, 60);
+            let leaves = |id| leaving.contains(&id);
+            window(&mut threads, |t| t.id, 50, leaves);
+            read_to_checked(&store, &inbox, &mut threads, checked, leaves).unwrap();
+            ids(&threads)
+        };
+        assert_eq!(read(&[], &[]), all[..50]);
+        assert_eq!(read(&[all[3], trashed, ThreadId(9999)], &[]), all[..50]);
+        assert_eq!(read(&[all[50]], &[]), all[..51]);
+        assert_eq!(read(&[all[250], all[52]], &[]), all[..251]);
+        // Row 58 leaves, and `window` kept it from below the page.
+        let mut kept = read(&[all[55]], &[all[58]]);
+        kept.retain(|id| *id != all[58]);
+        assert_eq!(kept, all[..56]);
+    }
+
+    #[test]
+    fn a_row_checked_during_a_read_asks_for_a_new_one() {
+        let ids = |v: &[i64]| v.iter().copied().map(ThreadId).collect::<Vec<_>>();
+        let out =
+            |checked: &[i64], asked: &[i64]| leaves_out_a_check(&ids(checked), &ids(asked), &[]);
+        assert!(out(&[1, 2], &[1]), "the read did not look for 2");
+        assert!(!out(&[1], &[1, 2]), "the person took 2 out");
+        assert!(
+            !out(&[1, 2], &[2, 1]),
+            "the view does not hold them any more"
+        );
     }
 
     #[test]

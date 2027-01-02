@@ -427,7 +427,10 @@ impl qobject::ThreadListModel {
         let Some(local) = self.server.local.as_ref() else {
             return;
         };
-        let visible = local.len().min(self.server.local_limit);
+        // Mail that came just before the matches were listed can push a checked row down.
+        let checked = local.iter().rposition(|id| self.selection.contains(*id));
+        let limit = self.server.local_limit.max(checked.map_or(0, |at| at + 1));
+        let visible = local.len().min(limit);
         let local_ids = local[..visible].to_vec();
         let remote_ids = self.server.remote.clone();
         let remaining_local = local.len() - visible;

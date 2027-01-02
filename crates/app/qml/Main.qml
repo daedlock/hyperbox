@@ -63,9 +63,19 @@ Window {
     property bool calendarVisited: false
     readonly property bool displayingCalendar: calendarOpen && calendar.status === Loader.Ready
     readonly property bool calendarPending: calendarOpen && !displayingCalendar
-    onCalendarOpenChanged: if (calendarOpen) {
+    onCalendarOpenChanged: {
+        heldKeys = []
+        if (!calendarOpen) return
         calendarVisited = true
         Analytics.count("calendar_open", workspaceFocusReason === Qt.MouseFocusReason ? "button" : "shortcut")
+    }
+    // The calendar page is still being made: its keys wait for it, in the order of the presses.
+    readonly property bool calendarComing: calendarPending && calendar.status === Loader.Loading && !settingsOpen && !adding
+    property var heldKeys: []
+    function pressHeldKeys() {
+        const actions = heldKeys
+        heldKeys = []
+        if (displayingCalendar) for (const action of actions) calendar.item.press(action)
     }
     // Usage analytics (docs/adr/0026): the first frame, and what is on show for a hang report.
     readonly property string analyticsScreen: settingsOpen ? "settings" : displayingCalendar ? "calendar" : "mail"
@@ -85,6 +95,8 @@ Window {
         if (!settingsOpen) Qt.callLater(restoreWorkspaceFocus)
         showCalendarTarget()
         showBookingTarget()
+        // After the focus is on the page: a key can open a card, which takes it.
+        Qt.callLater(pressHeldKeys)
     }
     property var afterMailSwitch: null
     property int workspaceFocusReason: Qt.MouseFocusReason
@@ -123,6 +135,7 @@ Window {
     function retryCalendar() {
         // The QML engine caches failed URLs. Give a retry a fresh component key without
         // clearing the engine cache (which also owns the live Mail and Settings pages).
+        heldKeys = []
         calendar.retryCount++
         calendarOpen = true
     }
@@ -1359,6 +1372,14 @@ Window {
     KeyAction { action: "app.goCalendar"; enabled: window.workspaceKeys; onActivated: window.requestWorkspace(true, Qt.TabFocusReason) }
     KeyAction { action: "app.goMail"; enabled: window.workspaceKeys; onActivated: window.requestWorkspace(false, Qt.TabFocusReason) }
     Shortcut { sequence: "Esc"; enabled: window.calendarPending && !window.settingsOpen; onActivated: window.requestWorkspace(false) }
+    Instantiator {
+        model: window.calendarComing ? Object.keys(Keymap.actions).filter(id => /^(calendar|workspace)\./.test(id) && Keymap.actions[id].scopes.includes("calendar")) : []
+        delegate: KeyAction {
+            required property string modelData
+            action: modelData
+            onActivated: window.heldKeys.push(action)
+        }
+    }
 
     // Ctrl , opens Settings, and closes it again (design-system page SettingsNav).
     KeyAction {

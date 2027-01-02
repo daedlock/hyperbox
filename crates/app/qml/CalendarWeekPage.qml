@@ -374,6 +374,15 @@ FocusScope {
         }
         openQuickCreate(anchor || (root.compact ? toolbar.backButton : navHost), point)
     }
+    // A new event needs the calendars and the draft of the last run. On the first visit N can come
+    // before the store has read them: it waits.
+    readonly property bool createReady: week.startDate !== undefined && !drafts.reading
+    property bool createWaits: false
+    onCreateReadyChanged: {
+        if (!createReady || !createWaits) return
+        createWaits = false
+        Qt.callLater(() => createOnDate(viewDate))
+    }
     function openQuickCreate(anchor, point = null) {
         if (!draftAvailable || !defaultCalendar) return
         if (hasRetainedDraft) { resumeDraft(); return }
@@ -878,6 +887,7 @@ FocusScope {
         }
     }
     onActivePageChanged: {
+        if (!activePage) createWaits = false
         if (!ready || activePage) return
         if (details.item?.visible) details.item.close()
         if (!suspending && (quickCreate.item?.visible || eventEditor.item?.visible)) {
@@ -917,7 +927,14 @@ FocusScope {
     KeyAction { action: "workspace.shortcuts"; enabled: root.calendarKeys; onActivated: root.openShortcuts() }
     KeyAction { action: "workspace.toggleSidebar"; enabled: root.activePage && !root.workspaceMenuOpen && (root.calendarKeys || root.navigationOpen); onActivated: root.toggleNavigation() }
     Shortcut { sequence: "Escape"; enabled: root.navigationOpen && root.activePage && !root.workspaceMenuOpen; onActivated: root.closeNavigation() }
-    KeyAction { action: "calendar.newEvent"; enabled: root.calendarKeys && !!root.defaultCalendar; onActivated: root.createOnDate(root.viewDate) }
+    KeyAction {
+        action: "calendar.newEvent"
+        enabled: root.calendarKeys && (!!root.defaultCalendar || !root.createReady)
+        onActivated: {
+            if (root.createReady) root.createOnDate(root.viewDate)
+            else root.createWaits = true
+        }
+    }
     KeyAction { action: "calendar.dayView"; enabled: root.calendarKeys; onActivated: root.changeView("day", root.repeated(action), "shortcut") }
     KeyAction { action: "calendar.weekView"; enabled: root.calendarKeys; onActivated: root.changeView("week", root.repeated(action), "shortcut") }
     KeyAction { action: "calendar.monthView"; enabled: root.calendarKeys; onActivated: root.changeView("month", root.repeated(action), "shortcut") }
@@ -938,6 +955,7 @@ FocusScope {
     }
     // Account n (from 1) in sidebar order, on or off: its calendars, or its onboarding (G 1 … G 9).
     Instantiator {
+        id: accountKeys
         model: 9
         delegate: KeyAction {
             required property int index
@@ -945,6 +963,13 @@ FocusScope {
             enabled: root.calendarKeys && index < root.sidebarAccounts.length
             onActivated: root.chooseScope(root.sidebarAccounts[index].key)
         }
+    }
+    // Does what the key of `action` does now: Main.qml kept its press while this page was being made.
+    function press(action) {
+        const keys = Array.from(resources)
+        for (let i = 0; i < accountKeys.count; ++i) keys.push(accountKeys.objectAt(i))
+        const key = keys.find(k => k.action === action)
+        if (key?.enabled) key.activated()
     }
     readonly property bool searchShown: toolbar.search.visible
     function focusSearch() { toolbar.search.input.forceActiveFocus() }

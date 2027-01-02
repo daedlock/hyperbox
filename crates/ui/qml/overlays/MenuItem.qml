@@ -36,7 +36,7 @@ T.MenuItem {
     // The keyboard's current item: the palette's look, with the accent tick.
     readonly property bool keyCurrent: active || forceState === "current"
         || (highlighted && menu !== null && menu.keyboardCurrent)
-    readonly property bool showHover: enabled && (hovered || forceState === "hover")
+    readonly property bool showHover: enabled && (hovered && !(menu?.pointerRests ?? false) || forceState === "hover")
     readonly property bool showActive: enabled && (down || forceState === "active")
     readonly property color foreground: !enabled ? Theme.fgDisabled : danger ? Theme.danger : Theme.fg
 
@@ -57,7 +57,7 @@ T.MenuItem {
     Accessible.description: [hint, !enabled ? reason : "", KeyLabel.text(kbd)].filter(s => s !== "").join(", ")
 
     // A pointer move makes this the current item, with the hover look.
-    onHoveredChanged: if (hovered && menu) menu.keyboardCurrent = false
+    onHoveredChanged: if (hovered && menu) menu.pointed()
 
     contentItem: RowLayout {
         spacing: control.spacing
